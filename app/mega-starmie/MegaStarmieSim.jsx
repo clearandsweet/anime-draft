@@ -638,7 +638,24 @@ function makeFirstSolver(h8, late, d, openTypes, orders, stuck, junkSpent = 0, o
       return moveOK(["meowth_ex", X], reqs, slots.length >= 1, pgcb);
     });
   }
-  return { attack, access, escapeOK, salvatoreFresh, catchHit, hasEnergy: slots.length > 0, h9 };
+  // Forced Meowth start: can Meowth ex leave the Active Spot on turn 1 itself, before the opponent's turn?
+  // Only turn-1 cards (h8, or what was played before Carmine): Switch / Scoop Up, or one retreat that is free
+  // (Air Balloon, Latias ex) or paid with the turn-1 attachment. Checked on its own, so a card it uses may
+  // also be counted by the turn-2 attack (a small overcount).
+  function escapeT1() {
+    const others = [...new Set([...h8, ...d].filter(c => c.isBasic && c.type !== "meowth_ex").map(c => c.type))];
+    if (pre) for (const t of pre.inPlay) if (t !== "meowth_ex" && !others.includes(t)) others.push(t);
+    const sw = cnt(h8, "switch_card") + Math.min(1, cnt(h8, "scoop_up"));
+    const ab = cnt(h8, "air_balloon") + (pre ? pre.AB : 0);
+    const pay = slots.some(x => x.e);
+    const latiasT1 = has(h8, "latias_ex") || inPlay("latias_ex");
+    return others.some(X => {
+      const reqs = has(h8, X) || inPlay(X) ? [] : [X];
+      if ((sw > 0 || ab > 0 || pay || latiasT1) && canFetch(reqs, pgcb)) return true;
+      return X !== "latias_ex" && !latiasT1 && canFetch([...reqs, "latias_ex"], pgcb);
+    });
+  }
+  return { attack, access, escapeOK, escapeT1, salvatoreFresh, catchHit, hasEnergy: slots.length > 0, h9 };
 }
 
 // Secret Box going first: Supporter + Air Balloon + Surfing Beach + one Item (Pokémon Catcher counts here).
@@ -646,6 +663,23 @@ const BOX_ITEMS_FIRST = [...BOX_ITEMS, "pokemon_catcher"];
 
 // One going-first game → { cat, method }. method = how the gust's Supporter was found (critical games only).
 function evalFirst(h8, late, dF, openTypes, stuck, opt = {}) {
+  const r = evalFirstCat(h8, late, dF, openTypes, stuck, opt);
+  // esc1: for a forced Meowth start, Meowth ex can leave the Active Spot on turn 1 (with or without Carmine)
+  if (stuck) {
+    const fs = makeFirstSolver(h8, late, dF, openTypes, [dF], stuck, 0, opt);
+    r.esc1 = fs.escapeT1();
+    if (!r.esc1 && has(h8, "secret_box") && has(dF, "air_balloon")) {
+      // Secret Box on turn 1 brings an Air Balloon + an Item (its 3 discards permitting); something else
+      // has to be on the Bench to retreat to (already there, or the Box's Poffin / Nest Ball / Ultra Ball).
+      const rest = h8.filter((c, i) => i !== h8.findIndex(x => x.type === "secret_box"));
+      const benchOK = rest.some(c => c.isBasic && c.type !== "meowth_ex") || (opt.pre && [...opt.pre.inPlay].some(t => t !== "meowth_ex")) ||
+        (["poffin", "nest_ball", "ultra_ball"].some(t => has(dF, t)) && dF.some(c => c.isBasic && c.type !== "meowth_ex"));
+      r.esc1 = benchOK && (!DISCARDS || junkCount(rest) + cnt(rest, "pokegear") + cnt(rest, "call_bell") >= 3);
+    }
+  }
+  return r;
+}
+function evalFirstCat(h8, late, dF, openTypes, stuck, opt = {}) {
   const fs = makeFirstSolver(h8, late, dF, openTypes, [dF], stuck, 0, opt);
   // Secret Box (turn 1 if it's in h8, else turn 2): the Supporter + Air Balloon + Surfing Beach + one Item
   const boxCache = {};
@@ -715,6 +749,12 @@ function simulate(deckCards, iterations, carmineMode = "smart") {
     c1_attack: 0,          // going first: a Mega attacks on turn 2 (critical or not)
     carmine: 0,            // going first: Carmine played on turn 1
     carmine_attack: 0, carmine_crit: 0, carmine_skip: 0,
+    // Effective (Meowth-adjusted): a forced Meowth ex start only counts as a success if Meowth leaves the
+    // Active Spot on our first turn and a Mega still attacks at the first chance (turn 1 going 2nd, turn 2 going 1st).
+    first_stuck: 0,        // going-first games with a forced Meowth start
+    c1_eff: 0,             // going first: good start, but forced Meowth starts only when excused
+    c1_eff_crit: 0,        // going first: critical, forced Meowth starts only when excused
+    stuck_excused2: 0, stuck_excused1: 0, // forced Meowth starts that still count (going 2nd / going 1st)
     carmineRoute: Object.fromEntries(CARMINE_ROUTES.map(k => [k, 0])),
   };
 
@@ -814,6 +854,7 @@ function simulate(deckCards, iterations, carmineMode = "smart") {
     if (ev.c3) { R.c3_success++; R.c3[ev.c3]++; }
     const c2any = !!(ev.c2a || ev.c2b), c3ok = !!ev.c3;
     if (c2any || c3ok) R.either_success++;
+    if (stuck && (c2any || c3ok)) R.stuck_excused2++; // a Mega attacking turn 1 means Meowth already left the Active Spot
 
     // ── Outcome bucket (going second: does a Mega attack on game turn 2?) ──
     const viable = c2any || c3ok;
@@ -866,6 +907,10 @@ function simulate(deckCards, iterations, carmineMode = "smart") {
       if (g === "o") { R.c1_success++; R.c1[r.method]++; }
       if (g === "o" || g === "a") R.c1_attack++;
       if (g !== "f") R.c1_ok++;
+      const excused = stuck && (g === "o" || g === "a") && r.esc1;
+      if (stuck) { R.first_stuck++; if (excused) R.stuck_excused1++; }
+      if (g !== "f" && (!stuck || excused)) R.c1_eff++;
+      if (g === "o" && (!stuck || excused)) R.c1_eff_crit++;
       if (cs) {
         R.carmine++; R.carmineRoute[cs.route]++;
         if (g === "o") R.carmine_crit++;
@@ -957,7 +1002,9 @@ const P2_KEY = "combo-sim-p2";
 const CARMINE_KEY = "combo-sim-carmine";
 function overallOf(R, p2) {
   const t = R.total, e = R.either_success / t, ok = (R.c1_ok || 0) / t, opt = R.c1_success / t;
-  return { good: 100 * (p2 * e + (1 - p2) * ok), strict: 100 * (p2 * e + (1 - p2) * opt) };
+  const okE = (R.c1_eff ?? R.c1_ok ?? 0) / t, optE = (R.c1_eff_crit ?? R.c1_success) / t;
+  return { good: 100 * (p2 * e + (1 - p2) * ok), strict: 100 * (p2 * e + (1 - p2) * opt),
+    eff: 100 * (p2 * e + (1 - p2) * okE), effStrict: 100 * (p2 * e + (1 - p2) * optE) };
 }
 const COL = { overall: "#e6edf3", c1: "#4fc3f7", c2a: "#66bb6a", c2b: "#ff9800", c3: "#4dd0e1", either: "#ffd54f", bad: "#ef5350" };
 // Outcome donut colors: one ramp per group, darkest = most common / most important
@@ -1049,7 +1096,7 @@ export default function App() {
       outcomeFirst: Object.fromEntries(OUTCOMES_FIRST.map(o => [o.k, +((100 * (results.outcomeFirst?.[o.k] || 0)) / t).toFixed(3)])),
       c2a: p(results.c2a_success, t), c2b: p(results.c2b_success, t), c3: p(results.c3_success, t),
       either: p(results.either_success, t),
-      overall: overallOf(results, p2).good.toFixed(2), p2: (p2 * 100).toFixed(1),
+      overall: overallOf(results, p2).good.toFixed(2), eff: overallOf(results, p2).eff.toFixed(2), p2: (p2 * 100).toFixed(1),
       meowthStuck: p(results.meowth_stuck, t),
       meowthNoRescue: p(results.meowth_no_rescue, t),
       avgMull: (results.mulligans / t).toFixed(3),
@@ -1089,7 +1136,7 @@ export default function App() {
   };
   const bests = savedRuns.length > 1 ? {
     c1: bestOf("c1", Math.max), c1ok: bestOf("c1ok", Math.max), c1atk: bestOf("c1atk", Math.max), carmAtk: bestOf("carmineAtk", Math.max), c2a: bestOf("c2a", Math.max), c2b: bestOf("c2b", Math.max),
-    c3: bestOf("c3", Math.max), either: bestOf("either", Math.max), overall: bestOf("overall", Math.max),
+    c3: bestOf("c3", Math.max), either: bestOf("either", Math.max), overall: bestOf("overall", Math.max), eff: bestOf("eff", Math.max),
     ms: bestOf("meowthStuck", Math.min), ma: bestOf("meowthAttack", Math.max),
   } : null;
 
@@ -1201,6 +1248,7 @@ export default function App() {
                   <strong style={{color:"#ce93d8"}}>Resources:</strong> Each search card, Switch, Scoop and Balloon is spent once per plan.<br/>
                   <strong style={{color:"#ce93d8"}}>Discards:</strong> Ultra Ball (2) and Secret Box (3) are paid only with cards that turn's combo doesn't use.<br/>
                   <strong style={{color:"#e6edf3"}}>Overall:</strong> going-second share × (a Mega attacks turn 1 going second) + going-first share × (good start going first: critical, Mega attacks, or decent).<br/>
+                  <strong style={{color:"#e6edf3"}}>Effective (headline):</strong> the overall rate, but a forced Meowth ex start counts only if Meowth leaves the Active Spot on your first turn and a Mega still attacks at the first chance (turn 1 going second, turn 2 going first). Going second this changes nothing, since attacking turn 1 already means Meowth got out; going first, a Meowth start that only reaches Boss / Hilda / Salvatore for turn 2 no longer counts.<br/>
                   <strong style={{color:"#4fc3f7"}}>Going first:</strong> turn 1 = items, abilities, bench, 1 attachment, 1 retreat; turn 2 = Supporter, 2nd attachment, evolve, attack. A spare attachment can pay a 1-energy retreat. Ignition is discarded at the end of its turn, so it only powers turn 2 as the turn-2 attachment.<br/>
                   <strong style={{color:"#ff8a65"}}>Carmine:</strong> Smart (default) skips it when the opening hand, without the turn-2 draw, already sets up a Mega attack on turn 2; otherwise (and always under Always) it is played turn 1 going first if it can be reached (hand, Pokégear, Meowth ex, Ultra Ball → Meowth, Secret Box). Before it: bench basics, search to the Bench, the turn-1 attachment, Air Balloon, Stadium. Then the hand is discarded (a Boss or Mega in it is lost) and 5 new cards can still be used on turn 1.<br/>
                   <strong style={{color:"#ff8a65"}}>Pokémon Catcher:</strong> an Item, so the Supporter stays free. Played turn 2 before choosing the Supporter, one at a time until heads (50% each).<br/>
@@ -1230,11 +1278,13 @@ export default function App() {
               </div>
 
               {(() => {
-                const o = overallOf(R, p2), lo = overallOf(R, 0.85).good, hi = overallOf(R, 0.90).good;
-                return <ST l={`Overall good start · ${(p2 * 100).toFixed(1)}% going second`} v={`${o.good.toFixed(2)}%`}
-                  s={`at 85%: ${lo.toFixed(2)}% · at 90%: ${hi.toFixed(2)}% · strict (1st optimal only): ${o.strict.toFixed(2)}%`} c={COL.overall} big/>;
+                const o = overallOf(R, p2), lo = overallOf(R, 0.85).eff, hi = overallOf(R, 0.90).eff;
+                const hasEff = R.c1_eff != null;
+                return <ST l={`Effective success · ${(p2 * 100).toFixed(1)}% going second · Meowth-adjusted`} v={`${(hasEff ? o.eff : o.good).toFixed(2)}%`}
+                  s={hasEff ? `before the Meowth adjustment: ${o.good.toFixed(2)}% · at 85%: ${lo.toFixed(2)}% · at 90%: ${hi.toFixed(2)}% · strict (1st critical only): ${o.effStrict.toFixed(2)}%`
+                    : `at 85%: ${overallOf(R, 0.85).good.toFixed(2)}% · at 90%: ${overallOf(R, 0.90).good.toFixed(2)}%`} c={COL.overall} big/>;
               })()}
-              <ST l="Either: Starmie or Froslass attacks T1 (2nd)" v={`${pct(R.either_success,R.total)}%`} s={frac(R.either_success, R.total)} c={COL.either} big/>
+              <ST l="Either: Starmie or Froslass attacks T1 (2nd)" v={`${pct(R.either_success,R.total)}%`} s={frac(R.either_success, R.total)} c={COL.either}/>
 
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:10}}>
                 <ST l="Combo 2a: Water → Mega Starmie (2nd)" v={`${pct(R.c2a_success,R.total)}%`} s={frac(R.c2a_success, R.total)} c={COL.c2a}/>
@@ -1253,7 +1303,7 @@ export default function App() {
               <OutcomeFirst R={R} prev={savedRuns.find(r => r.outcomeFirst && r.id !== R.savedId)}/>
 
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:10}}>
-                <ST l="Meowth Stuck" v={`${pct(R.meowth_stuck,R.total)}%`} s={`${R.meowth_stuck.toLocaleString()} games`} c={COL.bad} dg/>
+                <ST l="Meowth Stuck" v={`${pct(R.meowth_stuck,R.total)}%`} s={R.stuck_excused2 != null ? `still a success: ${pct(R.stuck_excused2,R.total)}% going 2nd · ${pct(R.stuck_excused1,R.total)}% going 1st` : `${R.meowth_stuck.toLocaleString()} games`} c={COL.bad} dg/>
                 <ST l="Stuck (No Rescue)" v={`${pct(R.meowth_no_rescue,R.total)}%`} s={`${R.meowth_no_rescue.toLocaleString()} no bench recovery`} c={COL.bad} dg/>
                 <ST l="Starmie Prized" v={`${pct(R.starmie_prized,R.total)}%`} s={`${R.starmie_prized.toLocaleString()}`} c="#7986cb" dg/>
                 <ST l="Froslass Prized" v={`${pct(R.froslass_prized,R.total)}%`} s={`${R.froslass_prized.toLocaleString()}`} c="#80deea" dg/>
@@ -1307,6 +1357,7 @@ export default function App() {
               <thead><tr>
                 <th style={{...S.th,minWidth:140,textAlign:"left"}}>Name</th>
                 <th style={{...S.th,minWidth:50}}>Iters</th>
+                <th style={{...S.th,minWidth:70,color:COL.overall}}>Effective<br/><span style={S.thSub}>Meowth-adj.</span></th>
                 <th style={{...S.th,minWidth:70,color:COL.overall}}>Overall<br/><span style={S.thSub}>good start</span></th>
                 <th style={{...S.th,minWidth:70,color:COL.either}}>Either<br/><span style={S.thSub}>Star/Fros</span></th>
                 <th style={{...S.th,minWidth:70,color:COL.c2a}}>C2a<br/><span style={S.thSub}>Water</span></th>
@@ -1331,6 +1382,7 @@ export default function App() {
                         <div style={{fontSize:9,color:"#484f58",marginTop:1}}>{r.timestamp}</div>
                       </td>
                       <td style={S.td}>{(r.iterations/1000).toFixed(0)}K</td>
+                      <TDC v={r.eff} best={bests?.eff} color={COL.overall}/>
                       <TDC v={r.overall} best={bests?.overall} color={COL.overall}/>
                       <TDC v={r.either} best={bests?.either} color={COL.either}/>
                       <TDC v={r.c2a} best={bests?.c2a} color={COL.c2a}/>
@@ -1354,6 +1406,7 @@ export default function App() {
             <div style={S.deltaBox}>
               <label style={S.l2}>LATEST vs PREVIOUS</label>
               <div style={{display:"flex",gap:14,flexWrap:"wrap",marginTop:4}}>
+                <DC label="Effective" a={savedRuns[0].eff} b={savedRuns[1].eff} higher/>
                 <DC label="Overall" a={savedRuns[0].overall} b={savedRuns[1].overall} higher/>
                 <DC label="Either" a={savedRuns[0].either} b={savedRuns[1].either} higher/>
                 <DC label="1st crit" a={savedRuns[0].c1} b={savedRuns[1].c1} higher/>
