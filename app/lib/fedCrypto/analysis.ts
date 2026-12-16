@@ -24,10 +24,19 @@ function reg(fit: Fit, names: string[]): Reg {
   };
 }
 
-type CalRow = { d: string; rBTC: number; rADA: number; dE: number | null; dPath: number | null; fomc: boolean };
+/** rNIGHT is null before Midnight listed (Dec 9, 2025). */
+type CalRow = { d: string; rBTC: number; rADA: number; rNIGHT: number | null; dE: number | null; dPath: number | null; fomc: boolean };
 type BizRow = CalRow & { rNDX: number; rDXY: number; d2Y: number; d6M: number; dR10: number };
 
+/**
+ * Midnight (NIGHT) listed on Dec 9, 2025 and spent two weeks in price discovery (daily swings near
+ * 23%, against 5-6% since), so its statistics start after that. Prices are still charted from listing.
+ */
+export const NIGHT_STATS_FROM = "2025-12-24";
+const nightOk = (d: string) => d >= NIGHT_STATS_FROM;
+
 const lr = (a: number, b: number) => 100 * Math.log(b / a);
+const lrMaybe = (a: number | null | undefined, b: number | null | undefined) => (a && b ? lr(a, b) : null);
 
 function context(data: Dataset) {
   const byId = new Map(data.meetings.map((m) => [m.id, m]));
@@ -69,6 +78,7 @@ function panels(data: Dataset) {
       d: b.d,
       rBTC: lr(a.btc!, b.btc!),
       rADA: lr(a.ada!, b.ada!),
+      rNIGHT: nightOk(b.d) ? lrMaybe(a.night, b.night) : null,
       dE: a.n && a.e[a.n] !== undefined ? ctx.change(a, b, [a.n]) : null,
       dPath: path.length === 3 ? ctx.change(a, b, path) : null,
       fomc: ctx.fomcBetween(a, b),
@@ -85,6 +95,7 @@ function panels(data: Dataset) {
       d: b.d,
       rBTC: lr(a.btc!, b.btc!),
       rADA: lr(a.ada!, b.ada!),
+      rNIGHT: nightOk(b.d) ? lrMaybe(a.night, b.night) : null,
       rNDX: lr(am.ndx!, bm.ndx!),
       rDXY: lr(am.dxy!, bm.dxy!),
       d2Y: Math.round(100 * (bm.y2! - am.y2!) * 100) / 100,
@@ -98,9 +109,9 @@ function panels(data: Dataset) {
   return { ctx, cal, biz, bdays, days };
 }
 
-function fit<T>(rows: T[], y: (r: T) => number | null, xs: ((r: T) => number | null)[], names: string[], lags: number): Reg | null {
+function fit<T>(rows: T[], y: (r: T) => number | null, xs: ((r: T) => number | null)[], names: string[], lags: number, min = names.length + 8): Reg | null {
   const ok = complete(rows, (r) => [y(r), ...xs.map((f) => f(r))]);
-  if (ok.length < names.length + 8) return null;
+  if (ok.length < min) return null;
   try {
     return reg(ols(ok.map((r) => y(r)!), ok.map((r) => xs.map((f) => f(r)!)), lags), names);
   } catch {
@@ -162,10 +173,17 @@ export type MeetingRow = {
   d2Y: number | null;
   btc: number | null;
   ada: number | null;
+  night: number | null;
   btc2h: number | null;
 };
 
 export type Analysis = ReturnType<typeof analyze>;
+
+type HourKey = "btcH" | "adaH" | "nightH";
+/** NIGHT's hours around a meeting, once its statistics start. */
+const nightHours = (m: MeetingSummary) => (nightOk(etDate(m.decisionMs)) ? m.nightH : undefined);
+const hoursOf = (m: MeetingSummary, key: HourKey) => (key === "nightH" ? nightHours(m) : m[key]);
+const avg3 = (xs: number[]) => (xs.length ? Math.round(mean(xs) * 1000) / 1000 : null);
 
 export function analyze(data: Dataset) {
   const { ctx, cal, biz, bdays, days } = panels(data);
@@ -196,6 +214,7 @@ export function analyze(data: Dataset) {
       d2Y: bizByDate.get(etDate(m.decisionMs))?.d2Y ?? null,
       btc: w(m.btcH, -1, 24),
       ada: w(m.adaH, -1, 24),
+      night: nightHours(m) ? w(nightHours(m)!, -1, 24) : null,
       btc2h: w(m.btcH, -1, 2),
     };
   });
@@ -220,25 +239,32 @@ export function analyze(data: Dataset) {
   const calmRows = biz.filter((r) => !r.fomc);
   const fomcBtc = fit(fomcRows, (r) => r.rBTC, [(r) => r.d2Y], ["d2Y"], 0);
   const fomcAda = fit(fomcRows, (r) => r.rADA, [(r) => r.d2Y], ["d2Y"], 0);
-  let placebo: number | null = null;
-  if (fomcRows.length >= 10 && calmRows.length > 200) {
-    const observed = slope(fomcRows.map((r) => r.d2Y), fomcRows.map((r) => r.rBTC));
+  // Few meetings since NIGHT listed, so this fit is allowed down to six; the page says how few.
+  const fomcNight = fit(fomcRows, (r) => r.rNIGHT, [(r) => r.d2Y], ["d2Y"], 0, 6);
+  /** Share of random same-size sets of ordinary days whose slope is at least as negative as the FOMC days'. */
+  const placeboFor = (y: (r: BizRow) => number | null, minFomc: number, minCalm: number) => {
+    const fomc = fomcRows.filter((r) => y(r) !== null);
+    const calm = calmRows.filter((r) => y(r) !== null);
+    if (fomc.length < minFomc || calm.length < minCalm) return null;
+    const observed = slope(fomc.map((r) => r.d2Y), fomc.map((r) => y(r)!));
     const rand = prng(20261216);
     let below = 0;
     const draws = 4000;
     for (let i = 0; i < draws; i++) {
       const pick: BizRow[] = [];
       const used = new Set<number>();
-      while (pick.length < fomcRows.length) {
-        const j = Math.floor(rand() * calmRows.length);
+      while (pick.length < fomc.length) {
+        const j = Math.floor(rand() * calm.length);
         if (used.has(j)) continue;
         used.add(j);
-        pick.push(calmRows[j]);
+        pick.push(calm[j]);
       }
-      if (slope(pick.map((r) => r.d2Y), pick.map((r) => r.rBTC)) <= observed) below++;
+      if (slope(pick.map((r) => r.d2Y), pick.map((r) => y(r)!)) <= observed) below++;
     }
-    placebo = Math.round((below / draws) * 1000) / 1000;
-  }
+    return Math.round((below / draws) * 1000) / 1000;
+  };
+  const placebo = placeboFor((r) => r.rBTC, 10, 200);
+  const placeboNight = placeboFor((r) => r.rNIGHT, 6, 100);
 
   // ---- Every day
   const daily = {
@@ -254,6 +280,13 @@ export function analyze(data: Dataset) {
     adaFull: fit(biz, (r) => r.rADA, [(r) => r.d2Y, (r) => r.rNDX, (r) => r.rDXY, (r) => r.dR10], ["d2Y", "Nasdaq", "Dollar", "Real 10y"], 5),
     btcOnNdx: fit(biz, (r) => r.rBTC, [(r) => r.rNDX], ["Nasdaq"], 5),
     adaOnBtc: fit(cal, (r) => r.rADA, [(r) => r.rBTC, (r) => r.dE], ["BTC", "dE"], 5),
+    nightOnE: fit(cal, (r) => r.rNIGHT, [(r) => r.dE], ["dE"], 5),
+    nightOnPath: fit(cal, (r) => r.rNIGHT, [(r) => r.dPath], ["dPath"], 5),
+    nightOn2Y: fit(biz, (r) => r.rNIGHT, [(r) => r.d2Y], ["d2Y"], 5),
+    nightCalm: fit(calmRows, (r) => r.rNIGHT, [(r) => r.d2Y], ["d2Y"], 5),
+    nightFull: fit(biz, (r) => r.rNIGHT, [(r) => r.d2Y, (r) => r.rNDX, (r) => r.rDXY, (r) => r.dR10], ["d2Y", "Nasdaq", "Dollar", "Real 10y"], 5),
+    nightOnBtc: fit(cal, (r) => r.rNIGHT, [(r) => r.rBTC, (r) => r.dE], ["BTC", "dE"], 5),
+    nightOnAda: fit(cal, (r) => r.rNIGHT, [(r) => r.rADA], ["ADA"], 5),
   };
 
   // ---- Who moves first
@@ -262,6 +295,8 @@ export function analyze(data: Dataset) {
     ada2Y: leadLag(biz, (r) => r.rADA, (r) => r.d2Y),
     btcE: leadLag(cal, (r) => r.rBTC, (r) => r.dE),
     adaE: leadLag(cal, (r) => r.rADA, (r) => r.dE),
+    night2Y: leadLag(biz, (r) => r.rNIGHT, (r) => r.d2Y),
+    nightE: leadLag(cal, (r) => r.rNIGHT, (r) => r.dE),
     bandBiz: Math.round((1.96 / Math.sqrt(biz.length)) * 1000) / 1000,
     bandCal: Math.round((1.96 / Math.sqrt(cal.length)) * 1000) / 1000,
     /** Do the past five days of 2-year moves still move BTC today? */
@@ -285,53 +320,62 @@ export function analyze(data: Dataset) {
   const hours: number[] = [];
   for (let h = -24; h <= 24; h++) hours.push(h);
   const profile = hours.map((h) => {
-    const absMoves = (key: "btcH" | "adaH") =>
+    const absMoves = (key: HourKey) =>
       settled
         .map((m) => {
-          const a = m[key][WINDOW_HOURS + h - 1];
-          const b = m[key][WINDOW_HOURS + h];
+          const a = hoursOf(m, key)?.[WINDOW_HOURS + h - 1];
+          const b = hoursOf(m, key)?.[WINDOW_HOURS + h];
           return a && b ? Math.abs(lr(a, b)) : null;
         })
         .filter((v): v is number => v !== null);
-    return { h, btc: Math.round(mean(absMoves("btcH")) * 1000) / 1000, ada: Math.round(mean(absMoves("adaH")) * 1000) / 1000 };
+    return { h, btc: avg3(absMoves("btcH")) ?? 0, ada: avg3(absMoves("adaH")) ?? 0, night: avg3(absMoves("nightH")) };
   });
   const quiet = profile.filter((p) => p.h < -2 || p.h > 8);
-  const baseline = { btc: Math.round(mean(quiet.map((p) => p.btc)) * 1000) / 1000, ada: Math.round(mean(quiet.map((p) => p.ada)) * 1000) / 1000 };
-  const pathFor = (group: string | null, key: "btcH" | "adaH") =>
+  const quietAvg = (k: "btc" | "ada" | "night") => avg3(quiet.map((p) => p[k]).filter((v): v is number => v !== null));
+  const baseline = { btc: quietAvg("btc") ?? 0, ada: quietAvg("ada") ?? 0, night: quietAvg("night") };
+  const nightMeetings = settled.filter((m) => nightHours(m)?.[WINDOW_HOURS - 1]).length;
+  const pathFor = (group: string | null, key: HourKey) =>
     hours.map((h) => {
       const vals = settled
         .filter((m) => group === null || tone(m) === group)
         .map((m) => {
-          const a = m[key][WINDOW_HOURS - 1];
-          const b = m[key][WINDOW_HOURS + h];
+          const a = hoursOf(m, key)?.[WINDOW_HOURS - 1];
+          const b = hoursOf(m, key)?.[WINDOW_HOURS + h];
           return a && b ? lr(a, b) : null;
         })
         .filter((v): v is number => v !== null);
       return vals.length ? Math.round(mean(vals) * 100) / 100 : null;
     });
-  const toneCount = (g: string) => settled.filter((m) => tone(m) === g).length;
-  const hourly = {
-    hours,
-    profile,
-    baseline,
-    hawkish: { n: toneCount("hawkish"), btc: pathFor("hawkish", "btcH"), ada: pathFor("hawkish", "adaH") },
-    dovish: { n: toneCount("dovish"), btc: pathFor("dovish", "btcH"), ada: pathFor("dovish", "adaH") },
-    neutral: { n: toneCount("neutral"), btc: pathFor("neutral", "btcH"), ada: pathFor("neutral", "adaH") },
-  };
+  const toneCount = (g: string, key: HourKey = "btcH") => settled.filter((m) => tone(m) === g && hoursOf(m, key)?.[WINDOW_HOURS - 1]).length;
+  const group = (g: string) => ({
+    n: toneCount(g),
+    nNight: toneCount(g, "nightH"),
+    btc: pathFor(g, "btcH"),
+    ada: pathFor(g, "adaH"),
+    night: pathFor(g, "nightH"),
+  });
+  const hourly = { hours, profile, baseline, nightMeetings, hawkish: group("hawkish"), dovish: group("dovish"), neutral: group("neutral") };
 
   // ---- Longer horizons (overlapping windows, Newey–West with lags = horizon)
   const horizons = [1, 5, 20, 60].map((h) => {
-    const rows: { rb: number; ra: number; dy: number; past: number }[] = [];
+    const rows: { rb: number; ra: number; rn: number | null; dy: number; past: number }[] = [];
     for (let i = h; i + h < bdays.length; i++) {
       const a = bdays[i];
       const b = bdays[i + h];
       const p = bdays[i - h];
-      rows.push({ rb: lr(a.btc!, b.btc!), ra: lr(a.ada!, b.ada!), dy: 100 * (b.m!.y2! - a.m!.y2!), past: 100 * (a.m!.y2! - p.m!.y2!) });
+      rows.push({
+        rb: lr(a.btc!, b.btc!),
+        ra: lr(a.ada!, b.ada!),
+        rn: nightOk(a.d) ? lrMaybe(a.night, b.night) : null,
+        dy: 100 * (b.m!.y2! - a.m!.y2!),
+        past: 100 * (a.m!.y2! - p.m!.y2!),
+      });
     }
     return {
       h,
       btc: fit(rows, (r) => r.rb, [(r) => r.dy], ["d2Y"], h),
       ada: fit(rows, (r) => r.ra, [(r) => r.dy], ["d2Y"], h),
+      night: fit(rows, (r) => r.rn, [(r) => r.dy], ["d2Y"], h),
       predictive: fit(rows, (r) => r.rb, [(r) => r.past], ["d2Y past"], h),
     };
   });
@@ -352,6 +396,7 @@ export function analyze(data: Dataset) {
       d: s.d,
       btc: s.btc,
       ada: s.ada,
+      night: s.night ?? null,
       e: s.n && s.e[s.n] !== undefined ? s.e[s.n] : null,
       hike: s.p?.[2] ?? null,
       cut: s.p?.[0] ?? null,
@@ -360,11 +405,22 @@ export function analyze(data: Dataset) {
     };
   });
 
-  const recentFomc = fomcRows.map((r) => ({ d: r.d, d2Y: r.d2Y, btc: Math.round(r.rBTC * 100) / 100, ada: Math.round(r.rADA * 100) / 100 }));
+  const r2 = (v: number | null) => (v === null ? null : Math.round(v * 100) / 100);
+  const recentFomc = fomcRows.map((r) => ({ d: r.d, d2Y: r.d2Y, btc: r2(r.rBTC)!, ada: r2(r.rADA)!, night: r2(r.rNIGHT) }));
+  const nightFrom = days.find((s) => s.night !== undefined)?.d ?? null;
 
   return {
     builtAt: data.builtAt,
-    sample: { from: data.from, to: data.to, days: cal.length, tradingDays: biz.length, meetings: settled.length },
+    sample: {
+      from: data.from,
+      to: data.to,
+      days: cal.length,
+      tradingDays: biz.length,
+      meetings: settled.length,
+      nightFrom,
+      nightStatsFrom: NIGHT_STATS_FROM,
+      nightDays: cal.filter((r) => r.rNIGHT !== null).length,
+    },
     priced: {
       medianBefore: Math.round(median(pBefore) * 1000) / 1000,
       share90: Math.round((pBefore.filter((p) => p >= 0.9).length / Math.max(1, pBefore.length)) * 1000) / 1000,
@@ -372,7 +428,7 @@ export function analyze(data: Dataset) {
       curve,
       misses: bigMiss.map((m) => ({ id: m.id, label: m.label, outcome: m.outcome, preE: m.preE, pBefore: m.pBefore })),
     },
-    fomc: { btc: fomcBtc, ada: fomcAda, placebo, points: recentFomc, meetingFits },
+    fomc: { btc: fomcBtc, ada: fomcAda, night: fomcNight, placebo, placeboNight, points: recentFomc, meetingFits },
     daily,
     lead,
     hourly,

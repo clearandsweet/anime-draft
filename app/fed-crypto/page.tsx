@@ -9,11 +9,21 @@ import { BarChart, Legend, LineChart, Scatter, TableView, TipRow, type Marker } 
 const C = {
   btc: "var(--fx-btc)",
   ada: "var(--fx-ada)",
+  night: "var(--fx-night)",
   rate: "var(--fx-rate)",
   hawk: "var(--fx-hawk)",
   dove: "var(--fx-dove)",
   hold: "var(--fx-hold)",
 };
+
+type Coin = "btc" | "ada" | "night";
+const COINS: { v: Coin; label: string }[] = [
+  { v: "btc", label: "BTC" },
+  { v: "ada", label: "ADA" },
+  { v: "night", label: "NIGHT" },
+];
+const COIN_NAME: Record<Coin, string> = { btc: "Bitcoin", ada: "Cardano", night: "Midnight" };
+const coinColor = (c: Coin) => C[c];
 
 const MINUS = "−";
 const signed = (v: number, digits = 1) => `${v > 0 ? "+" : v < 0 ? MINUS : ""}${Math.abs(v).toFixed(digits)}`;
@@ -141,8 +151,8 @@ export default function FedCryptoPage() {
         <p className="fx-kicker">Market notebook · FOMC × crypto</p>
         <h1>Does crypto trade the Fed, or what people think the Fed will do?</h1>
         <p className="fx-lede">
-          Live Fed-decision odds from Kalshi and Polymarket beside Bitcoin and Cardano, and a running analysis of how, and how fast,
-          one moves the other. Odds and prices refresh every 30 seconds; the statistics rebuild from the latest data every few hours.
+          Live Fed-decision odds from Kalshi and Polymarket beside Bitcoin, Cardano and Midnight, and a running analysis of how, and how
+          fast, one moves the other. Odds and prices refresh every 30 seconds; the statistics rebuild from the latest data every few hours.
         </p>
       </header>
 
@@ -191,6 +201,13 @@ export default function FedCryptoPage() {
           </div>
           <div className="fx-tile-value">{live?.ada ? usd(live.ada.last) : "—"}</div>
           <div className="fx-tile-sub">{live?.ada && <Delta last={live.ada.last} open={live.ada.open24h} />}</div>
+        </div>
+        <div className="fx-tile">
+          <div className="fx-tile-label">
+            <span className="fx-key-rect" style={{ background: C.night }} /> Midnight
+          </div>
+          <div className="fx-tile-value">{live?.night ? usd(live.night.last) : "—"}</div>
+          <div className="fx-tile-sub">{live?.night && <Delta last={live.night.last} open={live.night.open24h} />}</div>
         </div>
       </section>
 
@@ -246,7 +263,7 @@ export default function FedCryptoPage() {
 
       <footer className="fx-foot">
         <p>
-          Sources: Kalshi and Polymarket public market data · Coinbase Exchange · U.S. Treasury daily yield curves · Yahoo Finance (Nasdaq-100, ICE dollar
+          Sources: Kalshi and Polymarket public market data · Coinbase Exchange · OKX and Kraken (Midnight) · U.S. Treasury daily yield curves · Yahoo Finance (Nasdaq-100, ICE dollar
           index) · Federal Reserve Bank of New York (EFFR). Not investment advice.
         </p>
         <p>
@@ -262,16 +279,22 @@ type Range = "1y" | "2y" | "all";
 function Findings({ a }: { a: AnalysisResponse }) {
   const [hover, setHover] = useState<number | null>(null);
   const [range, setRange] = useState<Range>("all");
-  const [fomcAsset, setFomcAsset] = useState<"btc" | "ada">("btc");
-  const [pathAsset, setPathAsset] = useState<"btc" | "ada">("btc");
+  const [fomcAsset, setFomcAsset] = useState<Coin>("btc");
+  const [pathAsset, setPathAsset] = useState<Coin>("btc");
   const [leadMeasure, setLeadMeasure] = useState<"2y" | "odds">("2y");
-  const [leadAsset, setLeadAsset] = useState<"btc" | "ada">("btc");
+  const [leadAsset, setLeadAsset] = useState<Coin>("btc");
 
   const fomcB = coef(a.fomc.btc);
   const fomcA = coef(a.fomc.ada);
+  const fomcN = coef(a.fomc.night);
   const calmB = coef(a.daily.btcCalm);
   const oddsB = coef(a.daily.btcOnE);
   const oddsA = coef(a.daily.adaOnE);
+  const oddsN = coef(a.daily.nightOnE);
+  const nightBtc = coef(a.daily.nightOnBtc, "BTC");
+  const nightAda = coef(a.daily.nightOnAda);
+  const nightNdx = coef(a.daily.nightFull, "Nasdaq");
+  const nightMeetings = a.hourly.nightMeetings;
   const fullB = a.daily.btcFull;
   const ndx = coef(a.daily.btcOnNdx);
   const adaBeta = coef(a.daily.adaOnBtc, "BTC");
@@ -285,6 +308,7 @@ function Findings({ a }: { a: AnalysisResponse }) {
     return a.series.slice(cut);
   }, [a.series, range]);
   const base = series.find((s) => s.btc && s.ada);
+  const nightBase = series.find((s) => s.night);
   const labels = series.map((s) => shortDate(s.d));
   const markers: Marker[] = useMemo(() => {
     const idx = new Map(series.map((s, i) => [s.d, i]));
@@ -306,8 +330,9 @@ function Findings({ a }: { a: AnalysisResponse }) {
   };
 
   // ---- lead/lag
-  const lead = leadMeasure === "2y" ? (leadAsset === "btc" ? a.lead.btc2Y : a.lead.ada2Y) : leadAsset === "btc" ? a.lead.btcE : a.lead.adaE;
-  const band = leadMeasure === "2y" ? a.lead.bandBiz : a.lead.bandCal;
+  const lead = a.lead[`${leadAsset}${leadMeasure === "2y" ? "2Y" : "E"}` as const];
+  // The 95% band for a zero correlation depends on how many days the coin has (Midnight's are fewer).
+  const band = Math.round((1.96 / Math.sqrt(Math.max(1, lead.find((l) => l.k === 0)?.n ?? 1))) * 1000) / 1000;
   const outside = lead.filter((l) => Math.abs(l.r) > band && l.k !== 0).length;
 
   // ---- event study
@@ -318,19 +343,32 @@ function Findings({ a }: { a: AnalysisResponse }) {
   };
   const tones = a.hourly;
 
-  const fomcPoints = a.fomc.points.map((p) => {
-    const m = a.meetings.find((x) => new Date(x.decisionMs - 5 * 3_600_000).toISOString().slice(0, 10) === p.d);
-    return {
-      x: p.d2Y,
-      y: fomcAsset === "btc" ? p.btc : p.ada,
-      label: m?.label ?? shortDate(p.d),
-      note: m ? `${moveName(m.outcome)}${m.outcome ? " bp" : ""} · market had ${prob(m.pBefore)} on it` : undefined,
-    };
-  });
-  const fomcFit = fomcAsset === "btc" ? fomcB : fomcA;
+  const fomcPoints = a.fomc.points
+    .filter((p) => p[fomcAsset] !== null)
+    .map((p) => {
+      const m = a.meetings.find((x) => new Date(x.decisionMs - 5 * 3_600_000).toISOString().slice(0, 10) === p.d);
+      return {
+        x: p.d2Y,
+        y: p[fomcAsset]!,
+        label: m?.label ?? shortDate(p.d),
+        note: m ? `${moveName(m.outcome)}${m.outcome ? " bp" : ""} · market had ${prob(m.pBefore)} on it` : undefined,
+      };
+    });
+  const fomcFit = { btc: fomcB, ada: fomcA, night: fomcN }[fomcAsset];
+  const calmFit = coef({ btc: a.daily.btcCalm, ada: a.daily.adaCalm, night: a.daily.nightCalm }[fomcAsset]);
   const fitMeanX = fomcPoints.reduce((s, p) => s + p.x, 0) / Math.max(1, fomcPoints.length);
   const fitMeanY = fomcPoints.reduce((s, p) => s + p.y, 0) / Math.max(1, fomcPoints.length);
-  const extremes = [...fomcPoints].sort((p, q) => Math.abs(q.x) + Math.abs(q.y) - (Math.abs(p.x) + Math.abs(p.y))).slice(0, 3).map((p) => p.label);
+  // Label the three most extreme days, skipping any that sit close to one already labelled.
+  const spanX = Math.max(1, ...fomcPoints.map((p) => Math.abs(p.x)));
+  const spanY = Math.max(1, ...fomcPoints.map((p) => Math.abs(p.y)));
+  const extremes: string[] = [];
+  const picked: { x: number; y: number }[] = [];
+  for (const p of [...fomcPoints].sort((p, q) => Math.abs(q.x) / spanX + Math.abs(q.y) / spanY - (Math.abs(p.x) / spanX + Math.abs(p.y) / spanY))) {
+    if (picked.length >= 3) break;
+    if (picked.some((q) => Math.abs(q.x - p.x) / spanX < 0.25 && Math.abs(q.y - p.y) / spanY < 0.25)) continue;
+    picked.push(p);
+    extremes.push(p.label);
+  }
 
   const regRows: [string, Reg | null][] = [
     ["BTC on Kalshi next-meeting odds (every day)", a.daily.btcOnE],
@@ -344,6 +382,14 @@ function Findings({ a }: { a: AnalysisResponse }) {
     ["BTC on 2-year + Nasdaq + dollar + real 10y", fullB],
     ["ADA on 2-year + Nasdaq + dollar + real 10y", a.daily.adaFull],
     ["ADA on BTC + Kalshi odds", a.daily.adaOnBtc],
+    ["NIGHT on Kalshi next-meeting odds (every day)", a.daily.nightOnE],
+    ["NIGHT on 3-meeting path", a.daily.nightOnPath],
+    ["NIGHT on 2-year yield (trading days)", a.daily.nightOn2Y],
+    ["NIGHT on 2-year yield, FOMC days only", a.fomc.night],
+    ["NIGHT on 2-year yield, all other days", a.daily.nightCalm],
+    ["NIGHT on 2-year + Nasdaq + dollar + real 10y", a.daily.nightFull],
+    ["NIGHT on BTC + Kalshi odds", a.daily.nightOnBtc],
+    ["NIGHT on ADA", a.daily.nightOnAda],
   ];
 
   return (
@@ -367,15 +413,16 @@ function Findings({ a }: { a: AnalysisResponse }) {
           <div className="fx-stat">
             <div className="fx-stat-value">{oddsB ? `${(oddsB.r2 * 100).toFixed(1)}%` : "—"}</div>
             <p>
-              Share of Bitcoin&apos;s daily moves explained by shifts in those odds ({oddsA ? `${(oddsA.r2 * 100).toFixed(1)}%` : "—"} for Cardano). Day to
-              day, Fed betting barely registers in crypto.
+              Share of Bitcoin&apos;s daily moves explained by shifts in those odds ({oddsA ? `${(oddsA.r2 * 100).toFixed(1)}%` : "—"} for Cardano,{" "}
+              {oddsN ? `${(oddsN.r2 * 100).toFixed(1)}%` : "—"} for Midnight). Day to day, Fed betting barely registers in crypto.
             </p>
           </div>
           <div className="fx-stat">
             <div className="fx-stat-value">{fomcB ? pct(fomcB.beta * 10, 1) : "—"}</div>
             <p>
-              Bitcoin&apos;s move per 10 bp hawkish jump in the 2-year yield <em>on FOMC days</em>{" "}({fomcA ? pct(fomcA.beta * 10, 1) : "—"} for Cardano). What moves
-              crypto is news about the path: the dots, the press conference.
+              Bitcoin&apos;s move per 10 bp hawkish jump in the 2-year yield <em>on FOMC days</em>{" "}({fomcA ? pct(fomcA.beta * 10, 1) : "—"} for Cardano,{" "}
+              {fomcN ? `${pct(fomcN.beta * 10, 1)} for Midnight over ${fomcN.n} meetings` : "too few meetings yet for Midnight"}). What moves crypto is news about the
+              path: the dots, the press conference.
             </p>
           </div>
           <div className="fx-stat">
@@ -426,6 +473,21 @@ function Findings({ a }: { a: AnalysisResponse }) {
             of Bitcoin&apos;s move. The Nasdaq alone explains {ndx ? `${(ndx.r2 * 100).toFixed(0)}%` : "—"} of daily moves, and once it is in the regression the 2-year
             adds nothing. In this sample the crypto bear market began in autumn 2025, while the Fed was still <em>cutting</em>, months before hike odds appeared.
           </p>
+          <p>
+            <b>Where Midnight fits.</b>{" "}NIGHT has traded since {a.sample.nightFrom ? shortDate(a.sample.nightFrom) : "December 2025"}; its statistics start{" "}
+            {shortDate(a.sample.nightStatsFrom)}, after two weeks of listing price discovery, which leaves {nightMeetings} Fed meetings.
+            {fomcN && (
+              <>
+                {" "}
+                On those days it moved {pct(fomcN.beta * 10)} per +10 bp of 2-year yield
+                {fomcA && fomcB && fomcN.beta < Math.min(fomcA.beta, fomcB.beta) ? ", the steepest of the three" : ""}. But NIGHT is so volatile that random sets of {fomcN.n} ordinary days produce a slope that steep {a.fomc.placeboNight !== null ? prob(a.fomc.placeboNight) : "—"} of the time, so this is
+                a hint, not a finding.
+              </>
+            )}{" "}
+            Day to day, Fed odds explain {oddsN ? `${(oddsN.r2 * 100).toFixed(1)}%` : "—"} of its moves. It follows the Nasdaq ({nightNdx ? `${signed(nightNdx.beta, 2)}% per 1%` : "—"})
+            and only loosely follows Bitcoin ({nightBtc ? `${nightBtc.beta.toFixed(2)}×, R² ${nightBtc.r2.toFixed(2)}` : "—"}) or Cardano (R²{" "}
+            {nightAda ? nightAda.r2.toFixed(2) : "—"}). Most of what moves it is its own story.
+          </p>
         </div>
       </section>
 
@@ -449,11 +511,15 @@ function Findings({ a }: { a: AnalysisResponse }) {
             ]}
           />
         </div>
-        <h3 className="fx-panel-title">BTC and ADA, indexed to 100 on {base ? shortDate(base.d) : "—"} (log scale)</h3>
+        <h3 className="fx-panel-title">
+          Prices indexed to 100 on {base ? shortDate(base.d) : "—"}
+          {nightBase && base && nightBase.d !== base.d ? ` (Midnight on ${shortDate(nightBase.d)}, its first day of trading)` : ""}, log scale
+        </h3>
         <Legend
           items={[
             { color: C.btc, label: "Bitcoin" },
             { color: C.ada, label: "Cardano" },
+            { color: C.night, label: "Midnight" },
           ]}
         />
         <LineChart
@@ -461,20 +527,21 @@ function Findings({ a }: { a: AnalysisResponse }) {
           series={[
             { key: "btc", label: "Bitcoin", color: C.btc, values: series.map((s) => (s.btc && base?.btc ? (100 * s.btc) / base.btc : null)) },
             { key: "ada", label: "Cardano", color: C.ada, values: series.map((s) => (s.ada && base?.ada ? (100 * s.ada) / base.ada : null)) },
+            { key: "night", label: "Midnight", color: C.night, values: series.map((s) => (s.night && nightBase?.night ? (100 * s.night) / nightBase.night : null)) },
           ]}
           log
           height={230}
           yFormat={(v) => String(Math.round(v))}
           tipFormat={(v, s) => {
             const i = hover ?? 0;
-            const price = s.key === "btc" ? series[i]?.btc : series[i]?.ada;
+            const price = series[i]?.[s.key as Coin];
             return `${Math.round(v)}${price ? ` · ${usd(price)}` : ""}`;
           }}
           xTick={xTick}
           showXAxis={false}
           hover={hover}
           setHover={setHover}
-          ariaLabel="Bitcoin and Cardano indexed prices"
+          ariaLabel="Bitcoin, Cardano and Midnight indexed prices"
         />
         <h3 className="fx-panel-title">Expected move at the next meeting, basis points (Kalshi)</h3>
         <LineChart
@@ -515,10 +582,10 @@ function Findings({ a }: { a: AnalysisResponse }) {
         />
         <TableView
           caption="Monthly readings (last day of each month, 4pm ET)"
-          head={["Date", "BTC", "ADA", "Expected next move", "P(cut)", "P(hike)", "2-year"]}
+          head={["Date", "BTC", "ADA", "NIGHT", "Expected next move", "P(cut)", "P(hike)", "2-year"]}
           rows={a.series
             .filter((s, i, arr) => i === arr.length - 1 || arr[i + 1].d.slice(0, 7) !== s.d.slice(0, 7))
-            .map((s) => [s.d, s.btc ? usd(s.btc) : "—", s.ada ? usd(s.ada) : "—", bp(s.e, 1), prob(s.cut), prob(s.hike), s.y2 ? `${s.y2.toFixed(2)}%` : "—"])}
+            .map((s) => [s.d, s.btc ? usd(s.btc) : "—", s.ada ? usd(s.ada) : "—", s.night ? usd(s.night) : "—", bp(s.e, 1), prob(s.cut), prob(s.hike), s.y2 ? `${s.y2.toFixed(2)}%` : "—"])}
         />
       </section>
 
@@ -558,31 +625,23 @@ function Findings({ a }: { a: AnalysisResponse }) {
               <h2>Fed days: a hawkish path hurts</h2>
               <p className="fx-sub">Each dot is one FOMC day: the 2-year yield&apos;s move against the coin&apos;s 4pm-to-4pm return.</p>
             </div>
-            <Seg
-              label="Coin"
-              value={fomcAsset}
-              onChange={setFomcAsset}
-              options={[
-                { v: "btc", label: "BTC" },
-                { v: "ada", label: "ADA" },
-              ]}
-            />
+            <Seg label="Coin" value={fomcAsset} onChange={setFomcAsset} options={COINS} />
           </div>
           <Scatter
             points={fomcPoints}
-            color={fomcAsset === "btc" ? C.btc : C.ada}
+            color={coinColor(fomcAsset)}
             fit={fomcFit ? { slope: fomcFit.beta, intercept: fitMeanY - fomcFit.beta * fitMeanX, label: `${pct(fomcFit.beta * 10)} per +10 bp` } : undefined}
             xFormat={(v) => signed(v, 0)}
             yFormat={(v) => `${signed(v, 0)}%`}
             xTitle="2-year yield change on the day (bp)"
-            yTitle={`${fomcAsset === "btc" ? "Bitcoin" : "Cardano"} return`}
+            yTitle={`${COIN_NAME[fomcAsset]} return`}
             callouts={extremes}
             height={290}
             ariaLabel="FOMC-day 2-year yield change against crypto return"
           />
           <Legend
             items={[
-              { color: fomcAsset === "btc" ? C.btc : C.ada, label: "One FOMC day", kind: "dot" },
+              { color: coinColor(fomcAsset), label: "One FOMC day", kind: "dot" },
               { color: "var(--fx-ink-2)", label: fomcFit ? `Fitted line: ${pct(fomcFit.beta * 10)} per +10 bp` : "Fitted line" },
             ]}
           />
@@ -590,14 +649,21 @@ function Findings({ a }: { a: AnalysisResponse }) {
             {fomcFit && (
               <>
                 Slope {pct(fomcFit.beta * 10)} per +10 bp, t = {signed(fomcFit.t, 2)}, {pText(fomcFit.p)}, R² {fomcFit.r2.toFixed(2)}, n = {fomcFit.n} (robust errors). On
-                non-FOMC days: {calmB ? `${pct(calmB.beta * 10, 2)} per +10 bp, ${pText(calmB.p)}` : "—"}.
+                non-FOMC days: {calmFit ? `${pct(calmFit.beta * 10, 2)} per +10 bp, ${pText(calmFit.p)}` : "—"}.
+                {fomcAsset === "night" && (
+                  <>
+                    {" "}
+                    Midnight has only {fomcFit.n} Fed days since it listed, too few for robust errors to be trusted: the placebo check (random sets of {fomcFit.n} ordinary
+                    days give a slope this steep {a.fomc.placeboNight !== null ? prob(a.fomc.placeboNight) : "—"} of the time) is the fairer test.
+                  </>
+                )}
               </>
             )}
           </p>
           <TableView
             caption="FOMC days"
-            head={["Date", "2-year change", "BTC", "ADA"]}
-            rows={a.fomc.points.map((p) => [p.d, bp(p.d2Y), pct(p.btc, 2), pct(p.ada, 2)])}
+            head={["Date", "2-year change", "BTC", "ADA", "NIGHT"]}
+            rows={a.fomc.points.map((p) => [p.d, bp(p.d2Y), pct(p.btc, 2), pct(p.ada, 2), pct(p.night, 2)])}
           />
         </section>
       </div>
@@ -606,14 +672,21 @@ function Findings({ a }: { a: AnalysisResponse }) {
         <section className="fx-card">
           <h2>Hour by hour: when crypto reacts</h2>
           <p className="fx-sub">
-            Average size of each hour&apos;s move (absolute % change) across {a.sample.meetings} meetings, from a day before the 2pm statement to a day after. Dashed lines
-            are the normal hourly level.
+            Average size of each hour&apos;s move (absolute % change) across {a.sample.meetings} meetings ({nightMeetings} for Midnight), from a day before the 2pm
+            statement to a day after. Dashed lines are the normal hourly level.
           </p>
           <Legend
             items={[
               { color: C.btc, label: "Bitcoin" },
               { color: C.ada, label: "Cardano" },
-              { color: "var(--fx-ink-2)", label: `Normal hour: BTC ${a.hourly.baseline.btc.toFixed(2)}%, ADA ${a.hourly.baseline.ada.toFixed(2)}%`, kind: "dash" },
+              { color: C.night, label: "Midnight" },
+              {
+                color: "var(--fx-ink-2)",
+                label: `Normal hour: BTC ${a.hourly.baseline.btc.toFixed(2)}%, ADA ${a.hourly.baseline.ada.toFixed(2)}%${
+                  a.hourly.baseline.night !== null ? `, NIGHT ${a.hourly.baseline.night.toFixed(2)}%` : ""
+                }`,
+                kind: "dash",
+              },
             ]}
           />
           <LineChart
@@ -621,10 +694,12 @@ function Findings({ a }: { a: AnalysisResponse }) {
             series={[
               { key: "btc", label: "Bitcoin", color: C.btc, values: a.hourly.profile.map((p) => p.btc) },
               { key: "ada", label: "Cardano", color: C.ada, values: a.hourly.profile.map((p) => p.ada) },
+              { key: "night", label: "Midnight", color: C.night, values: a.hourly.profile.map((p) => p.night) },
             ]}
             refs={[
               { y: a.hourly.baseline.btc, label: "" },
               { y: a.hourly.baseline.ada, label: "" },
+              ...(a.hourly.baseline.night !== null ? [{ y: a.hourly.baseline.night, label: "" }] : []),
             ]}
             zero
             height={220}
@@ -637,8 +712,8 @@ function Findings({ a }: { a: AnalysisResponse }) {
           />
           <TableView
             caption="Average absolute hourly move around the statement"
-            head={["Hour", "BTC", "ADA"]}
-            rows={a.hourly.profile.map((p, i) => [hrLabels[i], `${p.btc.toFixed(2)}%`, `${p.ada.toFixed(2)}%`])}
+            head={["Hour", "BTC", "ADA", "NIGHT"]}
+            rows={a.hourly.profile.map((p, i) => [hrLabels[i], `${p.btc.toFixed(2)}%`, `${p.ada.toFixed(2)}%`, p.night === null ? "—" : `${p.night.toFixed(2)}%`])}
           />
         </section>
 
@@ -650,21 +725,13 @@ function Findings({ a }: { a: AnalysisResponse }) {
                 Average return from 1pm ET, grouped by the 2-year yield&apos;s move that day (±5 bp). Few meetings per group, so read the shape more than the level.
               </p>
             </div>
-            <Seg
-              label="Coin"
-              value={pathAsset}
-              onChange={setPathAsset}
-              options={[
-                { v: "btc", label: "BTC" },
-                { v: "ada", label: "ADA" },
-              ]}
-            />
+            <Seg label="Coin" value={pathAsset} onChange={setPathAsset} options={COINS} />
           </div>
           <Legend
             items={[
-              { color: C.hawk, label: `Hawkish (n=${tones.hawkish.n})` },
-              { color: C.dove, label: `Dovish (n=${tones.dovish.n})` },
-              { color: C.hold, label: `Neither (n=${tones.neutral.n})` },
+              { color: C.hawk, label: `Hawkish (n=${pathAsset === "night" ? tones.hawkish.nNight : tones.hawkish.n})` },
+              { color: C.dove, label: `Dovish (n=${pathAsset === "night" ? tones.dovish.nNight : tones.dovish.n})` },
+              { color: C.hold, label: `Neither (n=${pathAsset === "night" ? tones.neutral.nNight : tones.neutral.n})` },
             ]}
           />
           <LineChart
@@ -684,6 +751,12 @@ function Findings({ a }: { a: AnalysisResponse }) {
             setHover={() => {}}
             ariaLabel="Average cumulative return around FOMC statements by meeting tone"
           />
+          {pathAsset === "night" && (
+            <p className="fx-note">
+              Midnight has only {tones.hawkish.nNight + tones.dovish.nNight + tones.neutral.nNight} meetings since it listed, so each line is one to a few meetings, not an
+              average to lean on.
+            </p>
+          )}
           <TableView
             caption="Average cumulative return from 1pm ET"
             head={["Hour", "Hawkish", "Dovish", "Neither"]}
@@ -711,21 +784,13 @@ function Findings({ a }: { a: AnalysisResponse }) {
                 { v: "odds", label: "Kalshi odds" },
               ]}
             />
-            <Seg
-              label="Coin"
-              value={leadAsset}
-              onChange={setLeadAsset}
-              options={[
-                { v: "btc", label: "BTC" },
-                { v: "ada", label: "ADA" },
-              ]}
-            />
+            <Seg label="Coin" value={leadAsset} onChange={setLeadAsset} options={COINS} />
           </div>
         </div>
         <BarChart
           labels={lead.map((l) => `k = ${l.k}`)}
           values={lead.map((l) => l.r)}
-          colors={() => (leadAsset === "btc" ? C.btc : C.ada)}
+          colors={() => coinColor(leadAsset)}
           refs={[
             { y: band, label: "95% band" },
             { y: -band, label: " " },
@@ -743,13 +808,13 @@ function Findings({ a }: { a: AnalysisResponse }) {
               <div className="fx-tip-head">
                 {lead[i].k === 0 ? "Same day" : lead[i].k > 0 ? `Crypto ${lead[i].k} day${lead[i].k > 1 ? "s" : ""} before` : `Crypto ${-lead[i].k} day${lead[i].k < -1 ? "s" : ""} after`}
               </div>
-              <TipRow color={leadAsset === "btc" ? C.btc : C.ada} value={signed(lead[i].r, 3)} label={`correlation (n=${lead[i].n})`} kind="dot" />
+              <TipRow color={coinColor(leadAsset)} value={signed(lead[i].r, 3)} label={`correlation (n=${lead[i].n})`} kind="dot" />
             </>
           )}
         />
         <p className="fx-note">
           {outside === 0 ? "No lead or lag escapes the noise band. " : `${outside} of 20 leads/lags poke past the band, about what chance alone produces (1 in 20). `}Formal
-          tests (do the previous five days add anything?): past 2-year moves → today&apos;s BTC, {testText(a.lead.ratesThenCrypto)}; past Kalshi odds → today&apos;s BTC,{" "}
+          tests on Bitcoin, the longest series (do the previous five days add anything?): past 2-year moves → today&apos;s BTC, {testText(a.lead.ratesThenCrypto)}; past Kalshi odds → today&apos;s BTC,{" "}
           {testText(a.lead.expThenCrypto)}; past BTC → today&apos;s 2-year, {testText(a.lead.cryptoThenRates)}.{" "}
           {[a.lead.ratesThenCrypto, a.lead.expThenCrypto, a.lead.cryptoThenRates].every((x) => x && x.p > 0.05)
             ? "None is significant: whatever crypto takes from the Fed, it takes the same day."
@@ -827,7 +892,8 @@ function Findings({ a }: { a: AnalysisResponse }) {
         <h2>The regressions</h2>
         <p className="fx-sub">
           4pm-to-4pm log returns in %, rate changes in bp. Coefficients are % per +1 bp (hawkish). Newey–West errors (5 lags) on daily data, robust errors on FOMC-day subsets.
-          Sample {shortDate(a.sample.from)} to {shortDate(a.sample.to)}: {a.sample.days.toLocaleString()} days, {a.sample.tradingDays} trading days.
+          Sample {shortDate(a.sample.from)} to {shortDate(a.sample.to)}: {a.sample.days.toLocaleString()} days, {a.sample.tradingDays} trading days. Midnight rows start{" "}
+          {shortDate(a.sample.nightStatsFrom)} ({a.sample.nightDays} days).
         </p>
         <div className="fx-table-wrap">
           <table className="fx-table">
@@ -867,6 +933,7 @@ function Findings({ a }: { a: AnalysisResponse }) {
                 <th scope="col">2-year that day</th>
                 <th scope="col">BTC, 1pm → next day</th>
                 <th scope="col">ADA, 1pm → next day</th>
+                <th scope="col">NIGHT, 1pm → next day</th>
               </tr>
             </thead>
             <tbody>
@@ -883,6 +950,7 @@ function Findings({ a }: { a: AnalysisResponse }) {
                   <td>{bp(m.d2Y)}</td>
                   <td>{pct(m.btc, 2)}</td>
                   <td>{pct(m.ada, 2)}</td>
+                  <td>{pct(m.night, 2)}</td>
                 </tr>
               ))}
             </tbody>
@@ -913,6 +981,13 @@ function Findings({ a }: { a: AnalysisResponse }) {
               in the regression, Fed odds add nothing to ADA. Its bigger FOMC-day reaction is that beta, not a separate rate story.
             </li>
             <li>
+              <b>Midnight runs on its own clock.</b>{" "}NIGHT is a year old, and Bitcoin explains only{" "}
+              {nightBtc ? `${(nightBtc.r2 * 100).toFixed(0)}%` : "—"}{" "}of its daily moves (Cardano {nightAda ? `${(nightAda.r2 * 100).toFixed(0)}%` : "—"}). Token-specific
+              supply and news dominate: the staged release of its airdropped supply, new exchange listings, and Cardano-ecosystem and privacy-chain headlines. Its normal hour
+              is already about {a.hourly.baseline.night !== null ? (a.hourly.baseline.night / a.hourly.baseline.btc).toFixed(0) : "—"}× Bitcoin&apos;s, so Fed-day effects
+              need many more meetings to show through the noise.
+            </li>
+            <li>
               <b>Crypto&apos;s own cycle.</b>{" "}ETF flows, halving-cycle timing, leverage flushes and regulation drive most of the variance. Daily R² against rates is near zero;
               against the Nasdaq, about {ndx ? (ndx.r2 * 100).toFixed(0) : "—"}%. Even with the Nasdaq, the dollar and real yields together, about{" "}
               {fullB ? `${Math.round(100 - fullB.r2 * 100)}%` : "—"}{" "}of daily Bitcoin variance is left to crypto&apos;s own story.
@@ -940,14 +1015,15 @@ function Findings({ a }: { a: AnalysisResponse }) {
               becomes what the Fed actually did, so the change that day is the surprise.
             </li>
             <li>
-              <b>Timing.</b>{" "}Every series is sampled at 4pm ET (Coinbase hourly candles, Kalshi hourly quotes; Treasury yields are end of day). The statement lands at 2pm, inside
-              the same 4pm-to-4pm window.
+              <b>Timing.</b>{" "}Every series is sampled at 4pm ET (Coinbase hourly candles for BTC and ADA, OKX NIGHT/USDT for Midnight with Kraken NIGHT/USD as the live
+              fallback, Kalshi hourly quotes; Treasury yields are end of day). The statement lands at 2pm, inside the same 4pm-to-4pm window.
             </li>
             <li>
               <b>Sample.</b>{" "}Kalshi&apos;s Fed markets start in April 2023, so this is {a.sample.meetings} meetings over about{" "}
               {Math.round((Date.parse(a.sample.to) - Date.parse(a.sample.from)) / 3.15e10)} years: one late hike, a long hold, a cutting cycle and a 2026 hiking
               cycle. It contains only one genuine decision surprise (September 2024), so the reaction to <em>decision</em>{" "}surprises can&apos;t be pinned down. The FOMC-day
-              result holds after dropping the two largest days.
+              result holds after dropping the two largest days. Midnight listed on {a.sample.nightFrom ? shortDate(a.sample.nightFrom) : "Dec 9, 2025"} and its first two weeks
+              swung about 23% a day, so its statistics start {shortDate(a.sample.nightStatsFrom)}; its charts show prices from listing.
             </li>
             <li>
               <b>Statistics.</b>{" "}OLS with Newey–West (daily) or heteroskedasticity-robust (meeting-level) errors, cross-checked against statsmodels. Tests are

@@ -74,6 +74,8 @@ export type DaySample = {
   d: string;
   btc: number | null;
   ada: number | null;
+  /** Midnight (NIGHT), listed Dec 9, 2025; left out of the reading before that. */
+  night?: number;
   /** Expected move (bps) for the nearest undecided meetings, by meeting id. */
   e: Record<string, number>;
   /** Nearest meeting: probability of a cut, a hold, a hike. */
@@ -98,9 +100,10 @@ export type MeetingSummary = {
   preP: [number, number, number] | null;
   /** Probability on the eventual outcome k days before the statement (index k; 0 = just before). */
   priced: (number | null)[];
-  /** BTC and ADA hourly prices from 48 hours before the statement to 48 hours after. */
+  /** BTC, ADA and NIGHT hourly prices from 48 hours before the statement to 48 hours after (NIGHT only once listed). */
   btcH: (number | null)[];
   adaH: (number | null)[];
+  nightH?: (number | null)[];
 };
 
 export type Dataset = { builtAt: string; from: string; to: string; meetings: MeetingSummary[]; days: DaySample[] };
@@ -110,6 +113,7 @@ export type Raw = {
   quotes: Map<string, Quote[]>;
   btc: Map<number, number>;
   ada: Map<number, number>;
+  night?: Map<number, number>;
   closes: Map<string, Closes>;
 };
 
@@ -130,14 +134,16 @@ export function summarizeMeeting(meeting: Meeting, raw: Raw, now: number): Meeti
   }
   const btcH: (number | null)[] = [];
   const adaH: (number | null)[] = [];
+  const nightH: (number | null)[] = [];
   if (decided) {
     for (let h = -WINDOW_HOURS; h <= WINDOW_HOURS; h++) {
       const t = meeting.decisionMs + h * HOUR_MS;
       btcH.push(t <= now ? raw.btc.get(t) ?? null : null);
       adaH.push(t <= now ? raw.ada.get(t) ?? null : null);
+      nightH.push(t <= now ? raw.night?.get(t) ?? null : null);
     }
   }
-  return {
+  const summary: MeetingSummary = {
     id: meeting.id,
     label: meeting.label,
     decisionMs: meeting.decisionMs,
@@ -148,6 +154,8 @@ export function summarizeMeeting(meeting: Meeting, raw: Raw, now: number): Meeti
     btcH,
     adaH,
   };
+  if (nightH.some((v) => v !== null)) summary.nightH = nightH;
+  return summary;
 }
 
 export function sampleDay(date: string, raw: Raw): DaySample | null {
@@ -167,8 +175,10 @@ export function sampleDay(date: string, raw: Raw): DaySample | null {
   }
   const btc = priceAt(raw.btc, t);
   const ada = priceAt(raw.ada, t);
+  const night = raw.night ? priceAt(raw.night, t) : null;
   if (btc === null && kept === 0) return null;
   const sample: DaySample = { d: date, btc, ada: ada === null ? null : round(ada, 5), e, p, n: next };
+  if (night !== null) sample.night = round(night, 6);
   const closes = raw.closes.get(date);
   if (closes && isWeekday(date) && Object.keys(closes).length) sample.m = closes;
   return sample;
@@ -194,14 +204,19 @@ export function buildDataset(raw: Raw, from: string, to: string, now: number): D
 /** Newer readings and meeting summaries replace older ones. */
 export function mergeDatasets(base: Dataset, fresh: Dataset): Dataset {
   const days = new Map(base.days.map((d) => [d.d, d]));
-  for (const d of fresh.days) days.set(d.d, d);
+  for (const d of fresh.days) {
+    const old = days.get(d.d);
+    days.set(d.d, old?.night !== undefined && d.night === undefined ? { ...d, night: old.night } : d);
+  }
   const meetings = new Map(base.meetings.map((m) => [m.id, m]));
   for (const m of fresh.meetings) {
     const old = meetings.get(m.id);
+    const next = { ...m };
     // A fresh summary built from a short window can lack the early "priced" days; keep the longer one.
-    if (old && old.priced.filter((x) => x !== null).length > m.priced.filter((x) => x !== null).length && m.outcome === old.outcome) {
-      meetings.set(m.id, { ...m, priced: old.priced });
-    } else meetings.set(m.id, m);
+    if (old && old.priced.filter((x) => x !== null).length > m.priced.filter((x) => x !== null).length && m.outcome === old.outcome) next.priced = old.priced;
+    // Likewise keep shipped NIGHT hours when the refresh could not reach them.
+    if (old?.nightH && !m.nightH) next.nightH = old.nightH;
+    meetings.set(m.id, next);
   }
   const sortedDays = [...days.values()].sort((a, b) => a.d.localeCompare(b.d));
   return {

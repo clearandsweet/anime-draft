@@ -7,6 +7,8 @@ import {
   kalshiMeetings,
   kalshiOpenBooks,
   kalshiQuotes,
+  krakenStats,
+  nightHourly,
   nyFedEffr,
   polymarketFor,
   treasuryYields,
@@ -20,8 +22,8 @@ const history = historyJson as unknown as Dataset;
 
 /**
  * The shipped history plus everything since it was built: Kalshi quotes for meetings that were
- * still open (and the 120 days before any that have since been decided), Coinbase hours, yields,
- * Nasdaq and the dollar index.
+ * still open (and the 120 days before any that have since been decided), Coinbase hours, NIGHT
+ * hours (OKX, or Kraken if OKX refuses), yields, Nasdaq and the dollar index.
  */
 async function freshDataset(): Promise<Dataset> {
   const now = Date.now();
@@ -42,9 +44,11 @@ async function freshDataset(): Promise<Dataset> {
 
   const cryptoFrom = Math.min(fromMs - DAY, ...decided.map((m) => m.decisionMs - 49 * 3_600_000));
   const years = [...new Set([Number(from.slice(0, 4)), new Date(now).getUTCFullYear()])];
-  const [btc, ada, yields, ndx, dxy] = await Promise.all([
+  const [btc, ada, night, yields, ndx, dxy] = await Promise.all([
     coinbaseHourly("BTC-USD", cryptoFrom, now),
     coinbaseHourly("ADA-USD", cryptoFrom, now),
+    // Midnight is optional: without it the shipped NIGHT readings stand and the newest days go without.
+    nightHourly(cryptoFrom, now).catch(() => undefined),
     treasuryYields(years),
     yahooDaily("^NDX", fromMs - 7 * DAY, now),
     yahooDaily("DX-Y.NYB", fromMs - 7 * DAY, now),
@@ -54,7 +58,7 @@ async function freshDataset(): Promise<Dataset> {
   for (const [d, v] of ndx) closes.set(d, { ...closes.get(d), ndx: Math.round(v * 100) / 100 });
   for (const [d, v] of dxy) closes.set(d, { ...closes.get(d), dxy: Math.round(v * 1000) / 1000 });
 
-  const raw: Raw = { meetings, quotes, btc, ada, closes };
+  const raw: Raw = { meetings, quotes, btc, ada, night, closes };
   const fresh = buildDataset(raw, from, etDate(now), now);
   return mergeDatasets(history, fresh);
 }
@@ -63,7 +67,7 @@ export type AnalysisResponse = Analysis & { fresh: boolean; note?: string };
 
 export async function loadAnalysis(): Promise<AnalysisResponse> {
   try {
-    return await cached("fedcrypto:analysis:v1", 3 * 3600, async () => ({ ...analyze(await freshDataset()), fresh: true }));
+    return await cached("fedcrypto:analysis:v2", 3 * 3600, async () => ({ ...analyze(await freshDataset()), fresh: true }));
   } catch (error) {
     return { ...analyze(history), fresh: false, note: error instanceof Error ? error.message : "Live sources were unavailable." };
   }
@@ -76,6 +80,7 @@ export type LiveResponse = {
   polymarket: { title: string; slug: string; volume: number; dist: Distribution | null } | null;
   btc: { last: number; open24h: number } | null;
   ada: { last: number; open24h: number } | null;
+  night: { last: number; open24h: number } | null;
   effr: { date: string; rate: number; lo: number; hi: number } | null;
   errors: string[];
 };
@@ -90,10 +95,11 @@ const settledValue = <T,>(result: PromiseSettledResult<T>, errors: string[], wha
 export async function loadLive(): Promise<LiveResponse> {
   const now = Date.now();
   const errors: string[] = [];
-  const [books, btc, ada, effr] = await Promise.allSettled([
+  const [books, btc, ada, night, effr] = await Promise.allSettled([
     kalshiOpenBooks(),
     coinbaseStats("BTC-USD"),
     coinbaseStats("ADA-USD"),
+    krakenStats("NIGHTUSD"),
     nyFedEffr(etDate(now - 10 * DAY), etDate(now)),
   ]);
   const open = settledValue(books, errors, "Kalshi")?.meetings ?? [];
@@ -115,6 +121,7 @@ export async function loadLive(): Promise<LiveResponse> {
     polymarket,
     btc: settledValue(btc, errors, "Coinbase BTC"),
     ada: settledValue(ada, errors, "Coinbase ADA"),
+    night: settledValue(night, errors, "Kraken NIGHT"),
     effr: rates?.at(-1) ?? null,
     errors,
   };

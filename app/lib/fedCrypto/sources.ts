@@ -3,6 +3,8 @@
  *   Kalshi       "Fed decision in <month>?" markets: one contract per outcome bucket, hourly candles
  *   Polymarket   the same question on a second, crypto-settled venue (live cross-check only)
  *   Coinbase     BTC-USD and ADA-USD hourly candles and 24h stats
+ *   OKX, Kraken  Midnight (NIGHT): OKX for hourly history back to the Dec 2025 listing, Kraken
+ *                (NIGHT/USD, reachable from US servers) for the live price and recent hours
  *   Treasury     daily par and real yield curves (the 6-month, 2-year and 10-year points)
  *   Yahoo        Nasdaq-100 and the dollar index closes
  *   NY Fed       effective fed funds rate and the target range
@@ -17,7 +19,12 @@ const HOUR = 3_600_000;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Minimum spacing between requests to one host; Kalshi answers 429 to bursts. */
-const SPACING: Record<string, number> = { "api.elections.kalshi.com": 260, "api.exchange.coinbase.com": 120 };
+const SPACING: Record<string, number> = {
+  "api.elections.kalshi.com": 260,
+  "api.exchange.coinbase.com": 120,
+  "www.okx.com": 120,
+  "api.kraken.com": 1_000,
+};
 const nextSlot = new Map<string, number>();
 async function paced(host: string) {
   const gap = SPACING[host];
@@ -338,6 +345,67 @@ export async function coinbaseHourly(product: string, fromMs: number, toMs: numb
 export async function coinbaseStats(product: string): Promise<{ last: number; open24h: number }> {
   const s = await getJson<{ open: string; last: string }>(`https://api.exchange.coinbase.com/products/${product}/stats`);
   return { last: Number(s.last), open24h: Number(s.open) };
+}
+
+// ---------------------------------------------------------------- Midnight (NIGHT)
+
+/** OKX hourly closes, keyed by the end of each hour like coinbaseHourly. Pages back 100 hours at a time. */
+export async function okxHourly(inst: string, fromMs: number, toMs: number): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  const start0 = Math.floor(fromMs / HOUR) * HOUR - HOUR;
+  let before = Math.floor(toMs / HOUR) * HOUR + HOUR;
+  for (let page = 0; page < 300; page++) {
+    const url = `https://www.okx.com/api/v5/market/history-candles?instId=${inst}&bar=1H&limit=100&after=${before}`;
+    const body = await getJson<{ code: string; msg: string; data: string[][] }>(url);
+    if (body.code !== "0") throw new Error(`OKX ${body.code}: ${body.msg}`);
+    if (!body.data.length) break;
+    for (const [ts, , , , close, , , , confirm] of body.data) {
+      const start = Number(ts);
+      // confirm "0" is the hour still in progress.
+      if (confirm !== "0" && start >= start0) out.set(start + HOUR, Number(close));
+    }
+    const oldest = Number(body.data[body.data.length - 1][0]);
+    if (oldest <= start0) break;
+    before = oldest;
+  }
+  return out;
+}
+
+type KrakenOhlc = { error: string[]; result: Record<string, (string | number)[][] | number> };
+
+/** Kraken's latest 720 hourly candles: [start (s), open, high, low, close, vwap, volume, count]. */
+async function krakenCandles(pair: string): Promise<(string | number)[][]> {
+  const body = await getJson<KrakenOhlc>(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=60`);
+  if (body.error?.length) throw new Error(`Kraken: ${body.error.join(", ")}`);
+  const key = Object.keys(body.result).find((k) => k !== "last");
+  return key ? (body.result[key] as (string | number)[][]) : [];
+}
+
+/** Kraken hourly closes keyed by the end of each hour; Kraken only serves the last 30 days. */
+export async function krakenHourly(pair: string, fromMs: number, toMs: number): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  const now = Date.now();
+  for (const [time, , , , close] of await krakenCandles(pair)) {
+    const end = Number(time) * 1000 + HOUR;
+    if (end <= now && end >= fromMs - HOUR && end <= toMs + HOUR) out.set(end, Number(close));
+  }
+  return out;
+}
+
+/** Last trade and the price 24 hours earlier, from Kraken's hourly candles. */
+export async function krakenStats(pair: string): Promise<{ last: number; open24h: number }> {
+  const rows = await krakenCandles(pair);
+  if (rows.length < 26) throw new Error("Kraken returned too few candles.");
+  return { last: Number(rows[rows.length - 1][4]), open24h: Number(rows[rows.length - 25][1]) };
+}
+
+/** NIGHT hourly closes: OKX (USDT) for depth, Kraken (USD) when OKX refuses the request. */
+export async function nightHourly(fromMs: number, toMs: number): Promise<Map<number, number>> {
+  try {
+    return await okxHourly("NIGHT-USDT", fromMs, toMs);
+  } catch {
+    return krakenHourly("NIGHTUSD", fromMs, toMs);
+  }
 }
 
 // ---------------------------------------------------------------- Treasury, Yahoo, NY Fed

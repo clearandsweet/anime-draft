@@ -119,3 +119,31 @@ test('daily readings track the next meeting and meeting summaries record the sur
   assert.equal(a.meetings.length, 2);
   assert.equal(a.series.length, data.days.length);
 });
+
+test('Midnight is optional: absent before it lists, kept when a refresh cannot reach it', () => {
+  const raw = toyRaw();
+  const listed = etInstant('2026-01-25', 0);
+  raw.night = new Map([...raw.btc.keys()].filter((t) => t >= listed).map((t, i) => [t, 0.05 * (1 + 0.01 * Math.sin(i / 24))]));
+  const now = etInstant('2026-02-14', 18);
+  const data = buildDataset(raw, '2026-01-02', '2026-02-13', now);
+  assert.equal(data.days.find((d) => d.d === '2026-01-20').night, undefined);
+  assert.ok(data.days.find((d) => d.d === '2026-02-01').night > 0);
+  assert.equal(data.meetings.find((m) => m.id === 'A').nightH, undefined, 'no NIGHT hours before it listed');
+  assert.equal(data.meetings.find((m) => m.id === 'B').nightH.length, 97);
+
+  // A refresh without NIGHT keeps the shipped readings.
+  const noNight = { ...raw };
+  delete noNight.night;
+  const fresh = buildDataset(noNight, '2026-02-05', '2026-02-13', now);
+  const merged = mergeDatasets(data, fresh);
+  assert.ok(merged.days.find((d) => d.d === '2026-02-10').night > 0);
+  assert.equal(merged.meetings.find((m) => m.id === 'B').nightH.length, 97);
+
+  const a = analyze(merged);
+  assert.equal(a.sample.nightFrom, '2026-01-25');
+  assert.ok(a.sample.nightDays > 0 && a.sample.nightDays < a.sample.days);
+  assert.equal(a.meetings.find((m) => m.id === 'A').night, null);
+  assert.ok(Number.isFinite(a.meetings.find((m) => m.id === 'B').night));
+  assert.equal(a.hourly.nightMeetings, 1);
+  assert.ok(a.series.some((s) => s.night === null) && a.series.some((s) => s.night !== null));
+});

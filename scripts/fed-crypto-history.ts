@@ -1,6 +1,6 @@
 /**
  * Builds app/lib/fedCrypto/history.json: daily 4pm-Eastern readings of Kalshi's Fed-decision
- * markets, BTC, ADA, Treasury yields, the Nasdaq-100 and the dollar index since Kalshi listed its
+ * markets, BTC, ADA, NIGHT (from its Dec 2025 listing), Treasury yields, the Nasdaq-100 and the dollar index since Kalshi listed its
  * first Fed market (spring 2023), plus a summary of every FOMC meeting. The live page starts from
  * this file and only fetches what came after it.
  * Run with `npm run fed:history`. Raw downloads are cached in node_modules/.cache/fedCrypto;
@@ -8,7 +8,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { buildDataset, type Closes, type Raw } from "../app/lib/fedCrypto/sample.ts";
-import { coinbaseHourly, kalshiMeetings, kalshiQuotes, treasuryYields, yahooDaily, type Meeting, type Quote } from "../app/lib/fedCrypto/sources.ts";
+import { coinbaseHourly, kalshiMeetings, kalshiQuotes, okxHourly, treasuryYields, yahooDaily, type Meeting, type Quote } from "../app/lib/fedCrypto/sources.ts";
 import { DAY, etDate } from "../app/lib/fedCrypto/time.ts";
 
 const CACHE = "node_modules/.cache/fedCrypto";
@@ -52,6 +52,14 @@ const hourly = async (product: string) =>
 const btc = await hourly("BTC-USD");
 const ada = await hourly("ADA-USD");
 log(`coinbase hourly: BTC ${btc.size}, ADA ${ada.size}`);
+// Midnight listed on Dec 9, 2025; OKX keeps its full hourly history (Coinbase does not list it).
+const NIGHT_LISTED = Date.UTC(2025, 11, 8);
+const night = new Map(
+  (await cachedJson<[number, number][]>("NIGHT-USDT", async () => [...(await okxHourly("NIGHT-USDT", NIGHT_LISTED, now))])).map(
+    ([t, v]) => [Number(t), v] as [number, number]
+  )
+);
+log(`okx hourly: NIGHT ${night.size}`);
 
 const years: number[] = [];
 for (let y = Number(from.slice(0, 4)); y <= new Date(now).getUTCFullYear(); y++) years.push(y);
@@ -64,7 +72,7 @@ for (const [d, v] of ndx) closes.set(d, { ...closes.get(d), ndx: Math.round(v * 
 for (const [d, v] of dxy) closes.set(d, { ...closes.get(d), dxy: Math.round(v * 1000) / 1000 });
 log(`closes on ${closes.size} days`);
 
-const raw: Raw = { meetings, quotes, btc, ada, closes };
+const raw: Raw = { meetings, quotes, btc, ada, night, closes };
 // Stop at yesterday: today's reading is the live page's job.
 const to = etDate(now - DAY);
 const dataset = buildDataset(raw, from, to, now);

@@ -440,6 +440,49 @@ export function Scatter({
     });
     setHover(best >= 0 ? best : null);
   };
+  /**
+   * Callouts in priority order. Each tries beside the dot (outward side first), then above and below,
+   * and is dropped if every spot would overlap an earlier label or leave the plot. Spots that cover
+   * another dot are used only when nothing cleaner fits.
+   */
+  const calloutLabels = () => {
+    type Box = { x0: number; x1: number; y0: number; y1: number };
+    const placed: Box[] = [];
+    const hits = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+    const out: ReactNode[] = [];
+    for (const label of callouts) {
+      const i = points.findIndex((p) => p.label === label);
+      if (i < 0) continue;
+      const cx = xAt(points[i].x);
+      const cy = yAt(points[i].y);
+      const w = label.length * 6.3;
+      const out1: "start" | "end" = points[i].x > 0 ? "end" : "start";
+      const spots: { anchor: "start" | "middle" | "end"; dx: number; dy: number }[] = [
+        { anchor: out1, dx: out1 === "end" ? -9 : 9, dy: 4 },
+        { anchor: out1 === "end" ? "start" : "end", dx: out1 === "end" ? 9 : -9, dy: 4 },
+        { anchor: "middle", dx: 0, dy: -10 },
+        { anchor: "middle", dx: 0, dy: 19 },
+      ];
+      const boxOf = (o: (typeof spots)[number]): Box => {
+        const tx = cx + o.dx;
+        const x0 = o.anchor === "end" ? tx - w : o.anchor === "middle" ? tx - w / 2 : tx;
+        return { x0, x1: x0 + w, y0: cy + o.dy - 11, y1: cy + o.dy + 3 };
+      };
+      const fits = (b: Box) => b.x0 >= pad.left && b.x1 <= width - pad.right && b.y0 >= pad.top && b.y1 <= pad.top + plotH && !placed.some((q) => hits(q, b));
+      const clear = (b: Box) =>
+        !points.some((q, j) => j !== i && hits(b, { x0: xAt(q.x) - 5, x1: xAt(q.x) + 5, y0: yAt(q.y) - 5, y1: yAt(q.y) + 5 }));
+      const spot = spots.find((o) => fits(boxOf(o)) && clear(boxOf(o))) ?? spots.find((o) => fits(boxOf(o)));
+      if (!spot) continue;
+      placed.push(boxOf(spot));
+      out.push(
+        <text key={`c${i}`} className="fx-callout" x={cx + spot.dx} y={cy + spot.dy} textAnchor={spot.anchor}>
+          {label}
+        </text>
+      );
+    }
+    return out;
+  };
+
   return (
     <div ref={ref} className="fx-chart" style={{ height }}>
       <svg width={width} height={height} role="img" aria-label={ariaLabel}>
@@ -479,13 +522,7 @@ export function Scatter({
         {points.map((p, i) => (
           <circle key={i} cx={xAt(p.x)} cy={yAt(p.y)} r={hover === i ? 6 : 5} fill={color} className="fx-ring" />
         ))}
-        {points.map((p, i) =>
-          callouts.includes(p.label) ? (
-            <text key={`c${i}`} className="fx-callout" x={xAt(p.x) + (p.x > 0 ? -9 : 9)} y={yAt(p.y) + 4} textAnchor={p.x > 0 ? "end" : "start"}>
-              {p.label}
-            </text>
-          ) : null
-        )}
+        {calloutLabels()}
         <rect x={pad.left} y={pad.top} width={plotW} height={plotH} fill="transparent" onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)} />
       </svg>
       {hover !== null && (
