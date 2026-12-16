@@ -23,6 +23,7 @@ const CARD_TYPES = {
   genesect: /\bgenesect\b/i,
   carmine: /\bcarmine\b/i,
   boss: /\bboss['’]?s?\s*orders\b/i,
+  pokemon_catcher: /\bpok[eé]mon\s*catcher\b/i, // Item: flip a coin, heads → gust (Prime Catcher is a different card)
   hilda: /\bhilda\b/i,
   lillies: /\blillie['’]?s?\s*determination\b/i,
   wally: /\bwally['’]?s?\s*compassion\b/i,
@@ -158,7 +159,8 @@ function topHas(arr, n, t) {
   return false;
 }
 
-const METHODS = ["direct", "via_call_bell", "via_secret_box", "via_pokegear", "via_meowth", "via_scoop_meowth", "via_ultraball_meowth", "via_tatsugiri"];
+const METHODS = ["direct", "via_call_bell", "via_secret_box", "via_pokegear", "via_meowth", "via_scoop_meowth", "via_ultraball_meowth", "via_tatsugiri", "via_catcher"];
+const CARMINE_ROUTES = ["direct", "via_pokegear", "via_meowth", "via_ultraball_meowth", "via_secret_box"];
 let SCOOP_REPLAY = true; // Scoop Up an Active Meowth ex, then replay it for Last-Ditch Catch (false = Scoop only switches)
 let DISCARDS = true; // charge discard costs: Ultra Ball 2, Secret Box 3, paid only from cards the combo doesn't need
 
@@ -169,7 +171,7 @@ let DISCARDS = true; // charge discard costs: Ultra Ball 2, Secret Box 3, paid o
 // unused: Pokégear / Call Bell (once the Supporter is secured), Switch / Scoop Up / Air Balloon / Stadium,
 // and search cards (Nest Ball, Poffin, Poké Pad, spare Ultra Ball) — see planFeasible / canFetch.
 const JUNK_TYPES = new Set(["other", "carmine", "starmie", "froslass", "evolution_pokemon", "energy", "secret_box",
-  "boss", "hilda", "lillies", "wally", "judge", "lucian"]);
+  "pokemon_catcher", "boss", "hilda", "lillies", "wally", "judge", "lucian"]);
 function junkCount(hh) {
   let n = 0; const c = {};
   for (const x of hh) { if (JUNK_TYPES.has(x.type)) n++; else c[x.type] = (c[x.type] || 0) + 1; }
@@ -364,7 +366,9 @@ function makeSolver(h, d, openTypes, orders = [d], junkSpent = 0) {
 
 // ─────────────────────────────────────────────────
 // GOING FIRST — Combo 1
-// Turn 1: draw, Items / Abilities / bench / 1 attachment / 1 retreat. No Supporter, no attack, no evolving.
+// Turn 1: draw, Items / Abilities / bench / 1 attachment / 1 retreat. No attack, no evolving. The only
+// Supporter allowed on turn 1 going first is Carmine (discard your hand, draw 5), and we always play it
+// when we can reach it (see carmineStart).
 // Turn 2: draw, 1 Supporter, 2nd attachment, evolve anything in play since turn 1, 1 retreat, attack.
 // Ignition Energy is discarded at the end of the turn it's attached, so it only powers a turn-2 attack as
 // the turn-2 attachment; Water attached on turn 1 stays.
@@ -373,77 +377,150 @@ const MEGA_OF = { staryu: "starmie", snorunt: "froslass" };
 const SUPPORTERS = ["boss", "hilda", "lillies", "salvatore", "wally", "judge", "lucian", "carmine"];
 const ENERGY_TYPES = new Set(["water_energy", "bubbly_water_energy", "ignition_energy"]);
 const isWater = (t) => t === "water_energy" || t === "bubbly_water_energy";
+const takeCard = (arr, t) => { const i = arr.findIndex(c => c.type === t); return i < 0 ? null : arr.splice(i, 1)[0]; };
 
 // Every going-first game lands in exactly one bucket, checked in this order.
-// g: "o" optimal · "d" decent · "f" failure
+// g: "o" critical · "a" a Mega attacks, no gust · "d" decent · "f" failure
 const OUTCOMES_FIRST = [
-  { k: "o_both",      g: "o", label: "Optimal: Boss + either Mega attacks turn 2" },
-  { k: "o_starmie",   g: "o", label: "Optimal: Boss + Mega Starmie attacks turn 2" },
-  { k: "o_froslass",  g: "o", label: "Optimal: Boss + Mega Froslass attacks turn 2" },
-  { k: "f_meowth",    g: "f", label: "Meowth ex stuck Active through turn 2" },
-  { k: "d_salvo_new", g: "d", label: "Decent: Salvatore on a Staryu / Snorunt played turn 2" },
-  { k: "d_hilda",     g: "d", label: "Decent: Hilda for turn 2" },
-  { k: "d_salvatore", g: "d", label: "Decent: Salvatore + energy for turn 2" },
-  { k: "d_lillies",   g: "d", label: "Decent: Lillie's Determination for turn 2" },
-  { k: "f_energy",    g: "f", label: "No energy to attach on either turn" },
-  { k: "f_wally",     g: "f", label: "Only Wally's Compassion for a Supporter" },
-  { k: "f_none",      g: "f", label: "No Supporter for turn 2" },
-  { k: "f_other",     g: "f", label: "Only Boss / Judge / Lucian, board not ready" },
+  { k: "o_boss",       g: "o", label: "Critical: Mega attacks turn 2 + Boss's Orders" },
+  { k: "o_catcher",    g: "o", label: "Critical: Mega attacks turn 2 + Pokémon Catcher heads" },
+  { k: "a_hand",       g: "a", label: "Mega attacks turn 2 (Mega in hand), no gust" },
+  { k: "a_hilda",      g: "a", label: "Mega attacks turn 2 via Hilda, no gust" },
+  { k: "a_salvatore",  g: "a", label: "Mega attacks turn 2 via Salvatore, no gust" },
+  { k: "f_meowth",     g: "f", label: "Meowth ex stuck Active through turn 2" },
+  { k: "d_salvo_new",  g: "d", label: "Salvatore on a Staryu / Snorunt played turn 2" },
+  { k: "d_boss_hilda", g: "d", label: "Boss's Orders or Hilda for turn 2, no attack" },
+  { k: "d_salvatore",  g: "d", label: "Salvatore + energy for turn 2" },
+  { k: "d_lillies",    g: "d", label: "Lillie's Determination for turn 2" },
+  { k: "f_energy",     g: "f", label: "No energy to attach on either turn" },
+  { k: "f_wally",      g: "f", label: "Only Wally's Compassion for a Supporter" },
+  { k: "f_none",       g: "f", label: "No Supporter for turn 2" },
+  { k: "f_other",      g: "f", label: "Only Judge / Lucian (or Salvatore with no energy)" },
 ];
+const FIRST_GROUP = Object.fromEntries(OUTCOMES_FIRST.map(o => [o.k, o.g]));
 
-// h8 = opening 7 + turn-1 draw (usable on turn 1). late = the turn-2 draw (usable on turn 2 only).
-// d = deck after both draws. stuck = Meowth ex is the only Basic in the opening hand (so it's Active).
+// Turn 1 going first with Carmine. Find it (in hand, Pokégear top 7, Meowth ex from hand, Ultra Ball →
+// Meowth ex, or Secret Box), then play everything in the old hand that sets up the board BEFORE Carmine:
+// bench basics, search cards that bench (their fetch can't go to hand — Carmine would discard it), the
+// turn-1 attachment, Air Balloon, Surfing Beach. Carmine discards the rest and draws 5. Those 5 can still
+// be used on turn 1 (Items, bench, the attachment if it's unused, Meowth ex for a turn-2 Supporter).
+// Switch / Scoop Up played before Carmine aren't counted (they'd have to be spent on turn 1).
+// h8 = opening 7 + turn-1 draw. Returns null when Carmine can't be reached.
+function carmineStart(h8, d, stuck) {
+  const rest = [...h8], dC = [...d];
+  let route = null;
+  if (takeCard(rest, "carmine")) route = "direct";
+  else if (has(dC, "carmine")) {
+    if (has(rest, "pokegear") && topHas(dC, 7, "carmine")) { takeCard(rest, "pokegear"); route = "via_pokegear"; }
+    else if (cnt(rest, "meowth_ex") - (stuck ? 1 : 0) >= 1) route = "via_meowth";        // benched, stays in play
+    else if (has(rest, "ultra_ball") && has(dC, "meowth_ex") && rest.length >= 3) {
+      takeCard(rest, "ultra_ball"); rest.push(takeCard(dC, "meowth_ex")); route = "via_ultraball_meowth";
+    } else if (has(rest, "secret_box") && rest.length >= 4) {
+      takeCard(rest, "secret_box");
+      for (let k = 0; k < 3; k++) {        // discard 3: spare cards first, never a basic or an energy if avoidable
+        let i = rest.findIndex(c => JUNK_TYPES.has(c.type));
+        if (i < 0) i = rest.findIndex(c => !c.isBasic && !ENERGY_TYPES.has(c.type));
+        if (i < 0) i = rest.length - 1;
+        rest.splice(i, 1);
+      }
+      for (const t of ["air_balloon", "surfing_beach"]) { const c = takeCard(dC, t); if (c) rest.push(c); }
+      const item = ["poffin", "nest_ball", "ultra_ball", "pokepad", "energy_search"].find(t => has(dC, t));
+      if (item) rest.push(takeCard(dC, item));
+      route = "via_secret_box";
+    }
+    if (route) takeCard(dC, "carmine");
+  }
+  if (!route) return null;
+  const energy = rest.filter(c => ENERGY_TYPES.has(c.type)).map(c => c.type);
+  if (has(rest, "energy_search") && has(dC, "water_energy")) energy.push("water_energy");
+  const pre = {
+    inPlay: new Set(rest.filter(c => c.isBasic).map(c => c.type)),  // every basic in the old hand gets benched
+    UB: cnt(rest, "ultra_ball"), NB: cnt(rest, "nest_ball"), PF: 2 * cnt(rest, "poffin"), PD: cnt(rest, "pokepad"),
+    AB: cnt(rest, "air_balloon"), SB: has(rest, "surfing_beach"), energy,
+  };
+  const dS = shuffle(dC);  // every search shuffles; Carmine draws from the top
+  return { route, pre, C5: dS.slice(0, 5), late: dS.slice(5, 6), dF: dS.slice(6) };
+}
+
+// h8 = cards usable on turn 1 and 2 (opening 7 + turn-1 draw, or after Carmine its 5 new cards).
+// late = the turn-2 draw (usable on turn 2 only). d = deck after both draws.
+// stuck = Meowth ex is the only Basic in the opening hand (so it's Active).
 // junkSpent = discards already paid (Secret Box's 3).
-function makeFirstSolver(h8, late, d, openTypes, orders, stuck, junkSpent = 0) {
+// opt.pre = what the cards played before Carmine left (see carmineStart); opt.flips = this game's
+// pre-rolled Pokémon Catcher coin flips (shared by every what-if, so a what-if can't re-flip a tails).
+function makeFirstSolver(h8, late, d, openTypes, orders, stuck, junkSpent = 0, opt = {}) {
+  const pre = opt.pre || null, flips = opt.flips || [];
+  const activeInHand = !pre;   // after Carmine the Active Pokémon isn't one of the hand cards
+  const inPlay = (t) => !!pre && pre.inPlay.has(t);
   const h9 = [...h8, ...late];
   const res = {
-    SW: cnt(h9, "switch_card"), SC: Math.min(1, cnt(h9, "scoop_up")), AB: cnt(h9, "air_balloon"),
-    SB: has(h9, "surfing_beach") ? 2 : 0,   // Stadium effect once per turn, two turns
+    SW: cnt(h9, "switch_card"), SC: Math.min(1, cnt(h9, "scoop_up")),
+    AB: cnt(h9, "air_balloon") + (pre ? pre.AB : 0),
+    SB: has(h9, "surfing_beach") || (pre && pre.SB) ? 2 : 0,   // Stadium effect once per turn, two turns
     PG: cnt(h9, "pokegear"),
   };
+  // Pokémon Catcher: play them on turn 2 before choosing the Supporter, one at a time until a heads.
+  const nCatch = cnt(h9, "pokemon_catcher");
+  const catchHit = flips.slice(0, nCatch).some(Boolean);
   const pgcb = cnt(h9, "pokegear") + cnt(h9, "call_bell");   // Call Bell is dead going first → spare
   // Search cards: turn-1 ones can bench a pre-evolution in time; the turn-2 draw can only fetch to hand.
+  // P = search cards played before Carmine: bench only, and their Ultra Ball discards are free (Carmine
+  // throws the rest of that hand away anyway).
   const E = { UB: cnt(h8, "ultra_ball"), NB: cnt(h8, "nest_ball"), PF: 2 * cnt(h8, "poffin"), PD: cnt(h8, "pokepad") };
   const L = { LUB: cnt(late, "ultra_ball"), LNB: cnt(late, "nest_ball"), LPF: 2 * cnt(late, "poffin"), LPD: cnt(late, "pokepad") };
-  const latiasEarly = has(h8, "latias_ex");
+  const P = { PUB: pre ? pre.UB : 0, PNB: pre ? pre.NB : 0, PPF: pre ? pre.PF : 0, PPD: pre ? pre.PD : 0 };
+  const latiasEarly = has(h8, "latias_ex") || inPlay("latias_ex");
   const order = (k) => { while (orders.length <= k) orders.push(shuffle(d)); return orders[k]; };
   const lookHit = (sup, n) => Array.from({ length: n }).some((_, k) => topHas(order(k), 7, sup));
 
-  // Energy cards by when they can be attached: e = turn 1 or 2, else turn 2 only. Energy Search adds a Basic {W}.
+  // Energy cards by when they can be attached: e = turn 1 or 2, else turn 2 only; t1 = turn 1 only
+  // (played before Carmine). Energy Search adds a Basic {W}.
   const slots = [];
+  if (pre) for (const t of pre.energy) slots.push({ t, e: true, t1: true });
   for (const c of h8) if (ENERGY_TYPES.has(c.type)) slots.push({ t: c.type, e: true });
   for (const c of late) if (ENERGY_TYPES.has(c.type)) slots.push({ t: c.type, e: false });
   if (has(d, "water_energy")) {
     if (has(h8, "energy_search")) slots.push({ t: "water_energy", e: true });
     else if (has(late, "energy_search")) slots.push({ t: "water_energy", e: false });
   }
+  // A pre-Carmine attachment only helps if the target could be in play before Carmine.
+  const preReach = (t) => inPlay(t) || (has(d, t) && (P.PNB > 0 || P.PUB > 0 || (P.PPF > 0 && POFFIN_OK.has(t)) || (P.PPD > 0 && !RULE_BOX.has(t))));
   // Can `target`'s Mega attack on turn 2? paid = one attachment also has to pay a 1-energy retreat.
-  function energyOK(target, paid) {
+  // extra = an Energy card Hilda brings for the turn-2 attachment.
+  function energyOK(target, paid, extra = null) {
+    const S = extra ? [...slots, { t: extra, e: false }] : slots;
+    const t1ok = preReach(target);
     const powers = (x, turn) => !!x && (isWater(x) || (target === "staryu" && x === "ignition_energy" && turn === 2));
-    for (let i = -1; i < slots.length; i++) {
-      if (i >= 0 && !slots[i].e) continue;
-      for (let j = -1; j < slots.length; j++) {
-        if (j >= 0 && j === i) continue;
-        const a1 = i >= 0 ? slots[i].t : null, a2 = j >= 0 ? slots[j].t : null;
+    for (let i = -1; i < S.length; i++) {
+      if (i >= 0 && (!S[i].e || (S[i].t1 && !t1ok))) continue;
+      for (let j = -1; j < S.length; j++) {
+        if (j >= 0 && (j === i || S[j].t1)) continue;
+        const a1 = i >= 0 ? S[i].t : null, a2 = j >= 0 ? S[j].t : null;
         if (!paid) { if (powers(a1, 1) || powers(a2, 2)) return true; }
         else if ((a1 && powers(a2, 2)) || (a2 && powers(a1, 1))) return true; // one pays, the other powers
       }
     }
     return false;
   }
+  // Hilda: an Evolution Pokémon + an Energy card from the deck. Take the Energy the attack can use.
+  const hildaEnergy = (target) => has(d, "water_energy") ? "water_energy" : has(d, "bubbly_water_energy") ? "bubbly_water_energy" :
+    target === "staryu" && has(d, "ignition_energy") ? "ignition_energy" : null;
 
-  let baseJ = junkCount(h9) - junkSpent;
+  // Catchers are never counted as spare cards going first (they might be the gust).
+  const baseJ0 = junkCount(h9) - junkSpent - nCatch;
+  let baseJ = baseJ0;
   // reqs: "<basic>" bench by turn 1 · "late:<basic>" bench by turn 2 · "hand:<pokemon>" / "meowth_hand" via Ultra Ball
   function canFetch(reqs, extraJunk) {
     const need = {};
     for (const r of reqs) { const t = r.startsWith("hand:") ? r.slice(5) : r.startsWith("late:") ? r.slice(5) : r === "meowth_hand" ? "meowth_ex" : r; need[t] = (need[t] || 0) + 1; }
     for (const t in need) if (cnt(d, t) < need[t]) return false;
-    const pool = { ...E, ...L };
+    const pool = { ...E, ...L, ...P };
     const opts = (r) => {
       if (r === "meowth_hand" || r.startsWith("hand:")) return ["UB", "LUB"];
       const late = r.startsWith("late:"), t = late ? r.slice(5) : r;
       const o = ["NB", "UB"]; if (POFFIN_OK.has(t)) o.push("PF"); if (!RULE_BOX.has(t)) o.push("PD");
-      return late ? [...o, ...o.map(x => "L" + x)] : o;
+      const early = [...o.map(x => "P" + x), ...o];
+      return late ? [...early, ...o.map(x => "L" + x)] : early;
     };
     const paid = () => {
       const ub = (E.UB - pool.UB) + (L.LUB - pool.LUB);
@@ -481,33 +558,45 @@ function makeFirstSolver(h8, late, d, openTypes, orders, stuck, junkSpent = 0) {
     return rec(0, 0, 0, 0, false, 0, false);
   }
 
-  // Optimal board: `sup` (Boss) in hand for turn 2, the Mega in hand by turn 2, `target` in play since turn 1,
-  // energy for the attack, and the target able to be Active on turn 2. Returns how the Supporter was found.
-  function board(sup, target) {
+  // Can `target`'s Mega attack on turn 2? Needs the target in play since turn 1, energy for the attack, the
+  // target able to be Active on turn 2, and the Mega:
+  //   "boss"      Boss's Orders is the Supporter, so the Mega must be in hand (drawn, or Ultra Ball)
+  //   "hilda"     Hilda brings the Mega + an Energy card
+  //   "salvatore" Salvatore evolves straight from the deck
+  //   "free"      no Supporter needed: the Mega is in hand (drawn, or Ultra Ball)
+  // Returns how the Supporter was found ("direct" when none is needed), or null.
+  function attack(target, mode) {
     const mega = MEGA_OF[target];
-    if (!has(h9, mega) && !has(d, mega)) return null;
-    if (!energyOK(target, false)) return null;
-    const canPay = energyOK(target, true);
-    // the Boss and the Mega you're keeping aren't spare cards
-    baseJ = junkCount(h9) - junkSpent - (has(h9, sup) && JUNK_TYPES.has(sup) ? 1 : 0) - (has(h9, mega) ? 1 : 0);
+    const megaHand = has(h9, mega), megaDeck = has(d, mega);
+    if (mode === "salvatore" ? !megaDeck : !(megaHand || megaDeck)) return null;
+    const needHand = (mode === "boss" || mode === "free") && !megaHand;
+    const extra = mode === "hilda" ? hildaEnergy(target) : null;
+    if (!energyOK(target, false, extra)) return null;
+    const canPay = energyOK(target, true, extra);
+    const sup = mode === "free" ? null : mode;
+    // the Supporter and the Mega you're keeping aren't spare cards
+    baseJ = baseJ0 - (sup && has(h9, sup) && JUNK_TYPES.has(sup) ? 1 : 0) - (megaHand && mode !== "salvatore" ? 1 : 0);
     const plans = openTypes.map(A => {
       const path = A === target ? [A] : [A, target];
       const reqs = [];
-      if (A !== target && !has(h8, target)) reqs.push(target);
-      if (!has(h9, mega)) reqs.push("hand:" + mega);
+      if (A !== target && !has(h8, target) && !inPlay(target)) reqs.push(target);
+      if (needHand) reqs.push("hand:" + mega);
       return { path, reqs };
     }).sort((a, b) => a.path.length - b.path.length);
-    const any = (extra = [], pred = () => true, pj = pgcb) => plans.some(p => pred(p) && moveOK(p.path, [...p.reqs, ...extra], canPay, pj));
-    const inDeck = has(d, sup);
-    const meowthFree = (p) => cnt(h9, "meowth_ex") - (p.path[0] === "meowth_ex" ? 1 : 0) >= 1;
+    const any = (extraReqs = [], pred = () => true, pj = pgcb) => plans.some(p => pred(p) && moveOK(p.path, [...p.reqs, ...extraReqs], canPay, pj));
     let m = null;
-    if (has(h9, sup) && any()) m = "direct";
-    else if (res.PG > 0 && lookHit(sup, res.PG) && any([], undefined, Math.max(0, pgcb - 1))) m = "via_pokegear";
-    else if (inDeck && any([], meowthFree)) m = "via_meowth";
-    else if (inDeck && SCOOP_REPLAY && res.SC > 0 && plans.some(p => p.path[0] === "meowth_ex" && p.path.length >= 2 &&
-      moveOK(p.path.slice(1), p.reqs, canPay, pgcb, res.SW + res.SC - 1))) m = "via_scoop_meowth";
-    else if (inDeck && any(["meowth_hand"])) m = "via_ultraball_meowth";
-    baseJ = junkCount(h9) - junkSpent;
+    if (!sup) m = any() ? "direct" : null;
+    else {
+      const inDeck = has(d, sup);
+      const meowthFree = (p) => cnt(h9, "meowth_ex") - (activeInHand && p.path[0] === "meowth_ex" ? 1 : 0) >= 1;
+      if (has(h9, sup) && any()) m = "direct";
+      else if (res.PG > 0 && lookHit(sup, res.PG) && any([], undefined, Math.max(0, pgcb - 1))) m = "via_pokegear";
+      else if (inDeck && any([], meowthFree)) m = "via_meowth";
+      else if (inDeck && SCOOP_REPLAY && res.SC > 0 && plans.some(p => p.path[0] === "meowth_ex" && p.path.length >= 2 &&
+        moveOK(p.path.slice(1), p.reqs, canPay, pgcb, res.SW + res.SC - 1))) m = "via_scoop_meowth";
+      else if (inDeck && any(["meowth_hand"])) m = "via_ultraball_meowth";
+    }
+    baseJ = baseJ0;
     return m;
   }
 
@@ -516,7 +605,7 @@ function makeFirstSolver(h8, late, d, openTypes, orders, stuck, junkSpent = 0) {
     if (has(h9, X)) return true;
     if (res.PG > 0 && lookHit(X, res.PG)) return true;
     if (!has(d, X)) return false;
-    if (cnt(h9, "meowth_ex") - (stuck ? 1 : 0) >= 1) return true;                       // Meowth ex from hand
+    if (cnt(h9, "meowth_ex") - (stuck && activeInHand ? 1 : 0) >= 1) return true;      // Meowth ex from hand
     const spare = junkCount(h9) + pgcb + res.SW + res.SC + res.AB + cnt(h9, "nest_ball") + cnt(h9, "poffin") + cnt(h9, "pokepad");
     if (has(h9, "ultra_ball") && has(d, "meowth_ex") && (!DISCARDS || spare + cnt(h9, "ultra_ball") - 1 >= 2)) return true;
     if (has(h9, "secret_box") && (!DISCARDS || spare - 1 >= 3)) return true;
@@ -528,13 +617,13 @@ function makeFirstSolver(h8, late, d, openTypes, orders, stuck, junkSpent = 0) {
   // Shares search cards with however Salvatore is found. No energy required.
   function salvatoreFresh(target) {
     if (!has(d, MEGA_OF[target])) return false;
-    const fresh = cnt(h9, target) - (openTypes.length === 1 && openTypes[0] === target ? 1 : 0); // not the forced Active
+    const fresh = cnt(h9, target) - (activeInHand && openTypes.length === 1 && openTypes[0] === target ? 1 : 0); // not the forced Active
     const reqs = fresh > 0 ? [] : ["late:" + target];
     const spare = (pj) => pj + res.SW + res.SC + res.AB;
     const inDeck = has(d, "salvatore");
     if (has(h9, "salvatore") && canFetch(reqs, spare(pgcb))) return true;
     if (res.PG > 0 && lookHit("salvatore", res.PG) && canFetch(reqs, spare(Math.max(0, pgcb - 1)))) return true;
-    if (inDeck && cnt(h9, "meowth_ex") - (stuck ? 1 : 0) >= 1 && canFetch(reqs, spare(pgcb))) return true;
+    if (inDeck && cnt(h9, "meowth_ex") - (stuck && activeInHand ? 1 : 0) >= 1 && canFetch(reqs, spare(pgcb))) return true;
     if (inDeck && canFetch([...reqs, "meowth_hand"], spare(pgcb))) return true;
     if (inDeck && stuck && SCOOP_REPLAY && res.SC > 0 && canFetch(reqs, pgcb + res.SW + res.AB) && escapeOK(true)) return true;
     return false;
@@ -542,13 +631,71 @@ function makeFirstSolver(h8, late, d, openTypes, orders, stuck, junkSpent = 0) {
   // Forced Meowth start: can any other Pokémon be Active by turn 2? (A spare attachment can pay the retreat.)
   function escapeOK(viaScoopOnly = false) {
     const others = [...new Set([...h9, ...d].filter(c => c.isBasic && c.type !== "meowth_ex").map(c => c.type))];
+    if (pre) for (const t of pre.inPlay) if (t !== "meowth_ex" && !others.includes(t)) others.push(t);
     return others.some(X => {
-      const reqs = has(h9, X) ? [] : ["late:" + X];
+      const reqs = has(h9, X) || inPlay(X) ? [] : ["late:" + X];
       if (viaScoopOnly) return canFetch(reqs, pgcb + res.SW + res.AB);
       return moveOK(["meowth_ex", X], reqs, slots.length >= 1, pgcb);
     });
   }
-  return { board, access, escapeOK, salvatoreFresh, hasEnergy: slots.length > 0, h9 };
+  return { attack, access, escapeOK, salvatoreFresh, catchHit, hasEnergy: slots.length > 0, h9 };
+}
+
+// Secret Box going first: Supporter + Air Balloon + Surfing Beach + one Item (Pokémon Catcher counts here).
+const BOX_ITEMS_FIRST = [...BOX_ITEMS, "pokemon_catcher"];
+
+// One going-first game → { cat, method }. method = how the gust's Supporter was found (critical games only).
+function evalFirst(h8, late, dF, openTypes, stuck, opt = {}) {
+  const fs = makeFirstSolver(h8, late, dF, openTypes, [dF], stuck, 0, opt);
+  // Secret Box (turn 1 if it's in h8, else turn 2): the Supporter + Air Balloon + Surfing Beach + one Item
+  const boxCache = {};
+  const firstBox = (sup) => {
+    if (boxCache[sup]) return boxCache[sup];
+    const inH8 = has(h8, "secret_box"), inLate = has(late, "secret_box");
+    let out = [];
+    if ((inH8 || inLate) && has(dF, sup)) {
+      const h9 = [...h8, ...late], rest = h9.filter((c, i) => i !== h9.findIndex(x => x.type === "secret_box"));
+      if (!DISCARDS || junkCount(rest) + cnt(rest, "pokegear") + cnt(rest, "call_bell") >= 3) {
+        out = BOX_ITEMS_FIRST.filter(it => !it || has(dF, it)).map(item => {
+          const e2 = h8.filter(c => c.type !== "secret_box" || !inH8), l2 = late.filter(c => c.type !== "secret_box" || inH8), d2 = [...dF];
+          const got = [takeCard(d2, sup)];
+          for (const t of ["air_balloon", "surfing_beach", item]) { if (!t) continue; const c = takeCard(d2, t); if (c) got.push(c); }
+          return makeFirstSolver(inH8 ? [...e2, ...got] : e2, inH8 ? l2 : [...l2, ...got], d2, openTypes, [d2], stuck, DISCARDS ? 3 : 0, opt);
+        });
+      }
+    }
+    return (boxCache[sup] = out);
+  };
+  const T = ["staryu", "snorunt"];
+
+  // Critical: Boss's Orders + a Mega in hand attacking turn 2
+  for (const t of T) {
+    const m = fs.attack(t, "boss");
+    if (m) return { cat: "o_boss", method: m };
+  }
+  if (firstBox("boss").some(b => T.some(t => b.attack(t, "boss")))) return { cat: "o_boss", method: "via_secret_box" };
+  // Critical: Pokémon Catcher heads, so the Supporter can be Hilda / Salvatore (or none: Mega already in hand)
+  const catchAtk = (s) => s.catchHit && T.some(t => s.attack(t, "free") || s.attack(t, "hilda") || s.attack(t, "salvatore"));
+  if (catchAtk(fs) || ["hilda", "salvatore"].some(sup => firstBox(sup).some(catchAtk))) return { cat: "o_catcher", method: "via_catcher" };
+  // A Mega attacks turn 2 without a gust
+  const atk = (mode) => T.some(t => fs.attack(t, mode)) || (mode !== "free" && firstBox(mode).some(b => T.some(t => b.attack(t, mode))));
+  if (atk("free")) return { cat: "a_hand" };
+  if (atk("hilda")) return { cat: "a_hilda" };
+  if (atk("salvatore")) return { cat: "a_salvatore" };
+
+  let cat;
+  if (stuck && !fs.escapeOK() && !firstBox("salvatore").concat(firstBox("boss")).some(b => b.escapeOK())) cat = "f_meowth";
+  else if (fs.salvatoreFresh("staryu") || fs.salvatoreFresh("snorunt") ||
+    firstBox("salvatore").some(b => b.salvatoreFresh("staryu") || b.salvatoreFresh("snorunt"))) cat = "d_salvo_new";
+  else if (fs.access("boss") || fs.access("hilda")) cat = "d_boss_hilda";
+  else if (fs.access("salvatore") && fs.hasEnergy) cat = "d_salvatore";
+  else if (fs.access("lillies")) cat = "d_lillies";
+  else if (!fs.hasEnergy) cat = "f_energy";
+  else {
+    const S = SUPPORTERS.filter(x => x !== "carmine" && fs.access(x));
+    cat = !S.length ? "f_none" : S.every(x => x === "wally") ? "f_wally" : "f_other";
+  }
+  return { cat };
 }
 
 function simulate(deckCards, iterations) {
@@ -564,7 +711,11 @@ function simulate(deckCards, iterations) {
     starmie_prized: 0, froslass_prized: 0,
     outcome: Object.fromEntries(OUTCOMES.map(o => [o.k, 0])), // every game in exactly one bucket (going second)
     outcomeFirst: Object.fromEntries(OUTCOMES_FIRST.map(o => [o.k, 0])), // same, going first
-    c1_ok: 0,              // going first: optimal or decent start
+    c1_ok: 0,              // going first: critical, attack or decent start
+    c1_attack: 0,          // going first: a Mega attacks on turn 2 (critical or not)
+    carmine: 0,            // going first: Carmine played on turn 1
+    carmine_attack: 0, carmine_crit: 0,
+    carmineRoute: Object.fromEntries(CARMINE_ROUTES.map(k => [k, 0])),
   };
 
   const totalStarmie = cnt(deckCards, "starmie");
@@ -700,48 +851,22 @@ function simulate(deckCards, iterations) {
     }
     R.outcome[cat]++;
 
-    // ── COMBO 1 (going first): optimal turn-2 board, else a decent turn-2 Supporter, else why not ──
+    // ── COMBO 1 (going first): Carmine on turn 1 if it can be reached, then the turn-2 board ──
     {
-      const h8 = h, late = d.slice(0, 1), dF = d.slice(1), ordersF = [dF];
-      const fs = makeFirstSolver(h8, late, dF, openTypes, ordersF, stuck);
-      // Secret Box (turn 1 if it's in the opening 8, else turn 2): Boss + Air Balloon + one Item
-      const firstBox = (sup) => {
-        const inH8 = has(h8, "secret_box"), inLate = has(late, "secret_box");
-        if (!(inH8 || inLate) || !has(dF, sup)) return [];
-        const h9 = [...h8, ...late], rest = h9.filter((c, i) => i !== h9.findIndex(x => x.type === "secret_box"));
-        if (DISCARDS && junkCount(rest) + cnt(rest, "pokegear") + cnt(rest, "call_bell") < 3) return [];
-        return BOX_ITEMS.filter(it => !it || has(dF, it)).map(item => {
-          const e2 = h8.filter(c => c.type !== "secret_box" || !inH8), l2 = late.filter(c => c.type !== "secret_box" || inH8), d2 = [...dF];
-          const got = [take(d2, sup)];
-          for (const t of ["air_balloon", "surfing_beach", item]) { if (!t) continue; const c = take(d2, t); if (c) got.push(c); }
-          return makeFirstSolver(inH8 ? [...e2, ...got] : e2, inH8 ? l2 : [...l2, ...got], d2, openTypes, [d2], stuck, DISCARDS ? 3 : 0);
-        });
-      };
-      const opt = {};
-      for (const t of ["staryu", "snorunt"]) {
-        let m = fs.board("boss", t);
-        if (!m && firstBox("boss").some(b => b.board("boss", t))) m = "via_secret_box";
-        opt[t] = m;
+      const flips = [0, 1, 2, 3].map(() => Math.random() < 0.5); // Pokémon Catcher coin flips for this game
+      const cs = carmineStart(h, d, stuck);
+      const r = cs ? evalFirst(cs.C5, cs.late, cs.dF, openTypes, stuck, { pre: cs.pre, flips })
+                   : evalFirst(h, d.slice(0, 1), d.slice(1), openTypes, stuck, { flips });
+      const g = FIRST_GROUP[r.cat];
+      if (g === "o") { R.c1_success++; R.c1[r.method]++; }
+      if (g === "o" || g === "a") R.c1_attack++;
+      if (g !== "f") R.c1_ok++;
+      if (cs) {
+        R.carmine++; R.carmineRoute[cs.route]++;
+        if (g === "o") R.carmine_crit++;
+        if (g === "o" || g === "a") R.carmine_attack++;
       }
-      let cat;
-      if (opt.staryu || opt.snorunt) {
-        const m = opt.staryu || opt.snorunt;
-        R.c1_success++; R.c1[m]++;
-        cat = opt.staryu && opt.snorunt ? "o_both" : opt.staryu ? "o_starmie" : "o_froslass";
-      } else if (stuck && !fs.escapeOK() && !firstBox("salvatore").concat(firstBox("boss")).some(b => b.escapeOK())) {
-        cat = "f_meowth";
-      } else if (fs.salvatoreFresh("staryu") || fs.salvatoreFresh("snorunt") ||
-        firstBox("salvatore").some(b => b.salvatoreFresh("staryu") || b.salvatoreFresh("snorunt"))) cat = "d_salvo_new";
-      else if (fs.access("hilda")) cat = "d_hilda";
-      else if (fs.access("salvatore") && fs.hasEnergy) cat = "d_salvatore";
-      else if (fs.access("lillies")) cat = "d_lillies";
-      else if (!fs.hasEnergy) cat = "f_energy";
-      else {
-        const S = SUPPORTERS.filter(x => fs.access(x));
-        cat = !S.length ? "f_none" : S.every(x => x === "wally") ? "f_wally" : "f_other";
-      }
-      if (cat[0] !== "f") R.c1_ok++;
-      R.outcomeFirst[cat]++;
+      R.outcomeFirst[r.cat]++;
     }
   }
   return R;
@@ -787,7 +912,7 @@ Total Cards: 60`;
 // ─────────────────────────────────────────────────
 
 // claude.ai artifact storage when present; otherwise this browser's localStorage (hosted page).
-const RUNS_KEY = "combo-sim-runs-v7"; // v7: Combo 1 is now the going-first Boss start (v6 runs kept under their key)
+const RUNS_KEY = "combo-sim-runs-v8"; // v8: going first plays Carmine turn 1 + Pokémon Catcher gust (v7 runs kept under their key)
 async function loadRuns() {
   try {
     if (window.storage?.get) { const r = await window.storage.get(RUNS_KEY); return r ? JSON.parse(r.value) : []; }
@@ -815,9 +940,14 @@ const METHOD_LABELS = {
   via_scoop_meowth: "Scoop Up → replay Meowth",
   via_ultraball_meowth: "Ultra Ball → Meowth",
   via_tatsugiri: "Tatsugiri (active)",
+  via_catcher: "Pokémon Catcher heads (no Boss needed)",
 };
-// Overall good start = P(go 2nd) × P(a Mega attacks turn 1 going 2nd) + P(go 1st) × P(optimal or decent going 1st).
-// "Strict" uses only the optimal going-first start. p2 is a fraction (0–1).
+const SECOND_KEYS = Object.keys(METHOD_LABELS).filter(k => k !== "via_catcher");
+const FIRST_KEYS = ["direct", "via_secret_box", "via_pokegear", "via_meowth", "via_scoop_meowth", "via_ultraball_meowth", "via_catcher"];
+const CARMINE_LABELS = { direct: "Carmine in hand", via_pokegear: "Pokégear 3.0", via_meowth: "Meowth ex from hand",
+  via_ultraball_meowth: "Ultra Ball → Meowth", via_secret_box: "Secret Box" };
+// Overall good start = P(go 2nd) × P(a Mega attacks turn 1 going 2nd) + P(go 1st) × P(critical, attack or decent going 1st).
+// "Strict" uses only the critical going-first start. p2 is a fraction (0–1).
 const P2_KEY = "combo-sim-p2";
 function overallOf(R, p2) {
   const t = R.total, e = R.either_success / t, ok = (R.c1_ok || 0) / t, opt = R.c1_success / t;
@@ -874,7 +1004,8 @@ export default function App() {
     const w = [`✓ ${basicCount} basic Pokémon identified`];
     const assumed = [...new Set(cards.filter(c => c.type === "basic_pokemon").map(c => c.name))];
     if (assumed.length) w.push(`⚠ Assumed Basic (not a known card — check it isn't an evolution): ${assumed.join(", ")}`);
-    if (!flags.boss) w.push("ℹ No Boss's Orders — the going-first optimal start can't happen");
+    if (!flags.boss && !any("pokemon_catcher")) w.push("ℹ No Boss's Orders or Pokémon Catcher — the going-first critical start can't happen");
+    if (!any("carmine")) w.push("ℹ No Carmine — going first never draws a new hand on turn 1");
     if (!any("staryu")) w.push("⚠ No Staryu — Combo 2 disabled");
     if (!any("starmie")) w.push("⚠ No Mega Starmie ex — Combo 2 disabled");
     if (!any("snorunt")) w.push("⚠ No Snorunt — Combo 3 disabled");
@@ -903,7 +1034,8 @@ export default function App() {
       outcome, meowthAttack: mStart ? ((100 * mAtk) / mStart).toFixed(1) : "—",
       id: Date.now(), name: runName.trim() || `Run ${savedRuns.length + 1}`,
       timestamp: new Date().toLocaleString(), iterations: results.iterations || t,
-      c1: p(results.c1_success, t), c1ok: p(results.c1_ok, t),
+      c1: p(results.c1_success, t), c1ok: p(results.c1_ok, t), c1atk: p(results.c1_attack, t),
+      carmine: p(results.carmine, t), carmineAtk: results.carmine ? ((100 * results.carmine_attack) / results.carmine).toFixed(2) : "—",
       outcomeFirst: Object.fromEntries(OUTCOMES_FIRST.map(o => [o.k, +((100 * (results.outcomeFirst?.[o.k] || 0)) / t).toFixed(3)])),
       c2a: p(results.c2a_success, t), c2b: p(results.c2b_success, t), c3: p(results.c3_success, t),
       either: p(results.either_success, t),
@@ -929,7 +1061,7 @@ export default function App() {
     if (type === "mew_ex") return "#f48fb1";
     if (type === "snorunt") return "#4dd0e1";
     if (BASIC_TYPES.has(type)) return "#4fc3f7";
-    if (["carmine", "salvatore", "boss", "hilda", "lillies"].includes(type)) return "#ff8a65";
+    if (["carmine", "salvatore", "boss", "hilda", "lillies", "pokemon_catcher"].includes(type)) return "#ff8a65";
     if (["wally", "judge", "lucian"].includes(type)) return "#a1887f";
     if (type === "water_energy" || type === "bubbly_water_energy") return "#29b6f6";
     if (type === "ignition_energy") return "#ff7043";
@@ -946,7 +1078,7 @@ export default function App() {
     return v.length ? fn(...v) : null;
   };
   const bests = savedRuns.length > 1 ? {
-    c1: bestOf("c1", Math.max), c1ok: bestOf("c1ok", Math.max), c2a: bestOf("c2a", Math.max), c2b: bestOf("c2b", Math.max),
+    c1: bestOf("c1", Math.max), c1ok: bestOf("c1ok", Math.max), c1atk: bestOf("c1atk", Math.max), carmAtk: bestOf("carmineAtk", Math.max), c2a: bestOf("c2a", Math.max), c2b: bestOf("c2b", Math.max),
     c3: bestOf("c3", Math.max), either: bestOf("either", Math.max), overall: bestOf("overall", Math.max),
     ms: bestOf("meowthStuck", Math.min), ma: bestOf("meowthAttack", Math.max),
   } : null;
@@ -1033,7 +1165,7 @@ export default function App() {
               <div style={{fontSize:48,opacity:.25}}>⚡</div>
               <p style={S.ept}>Paste your deck list and hit Run</p>
               <div style={{display:"flex",flexDirection:"column",gap:8,width:"100%",maxWidth:500,marginTop:6}}>
-                <CB c={COL.c1} t="COMBO 1 — Going First (your turn 2)" d="Optimal: Boss's Orders + a Mega in hand + its pre-evolution in play since turn 1 + energy to attack, Mega able to be Active. Decent: Hilda / Lillie's / Salvatore + energy for turn 2."/>
+                <CB c={COL.c1} t="COMBO 1 — Going First (your turn 2)" d="Turn 1: Carmine whenever it can be reached (set up the board, then a new hand of 5). Critical: a Mega attacks on turn 2 with energy + a gust (Boss's Orders, or Pokémon Catcher heads so Hilda / Salvatore can be the Supporter). Also counted: a Mega attacks with no gust, and Boss or Hilda for turn 2."/>
                 <CB c={COL.c2a} t="COMBO 2a — Water → Mega Starmie ex (2nd)" d="Staryu + Basic or Bubbly {W} + Salvatore → Jet Blow. Starmie not all prized."/>
                 <CB c={COL.c2b} t="COMBO 2b — Ignition → Mega Starmie ex (2nd)" d="Ignition on the Evolution = {C}{C}{C} → Nebula Beam."/>
                 <CB c={COL.c3} t="COMBO 3 — Water → Mega Froslass ex (2nd)" d="Snorunt + Basic or Bubbly {W} + Salvatore → Resentful Refrain. Ignition can't pay {W}."/>
@@ -1050,6 +1182,8 @@ export default function App() {
                   <strong style={{color:"#ce93d8"}}>Discards:</strong> Ultra Ball (2) and Secret Box (3) are paid only with cards that turn's combo doesn't use.<br/>
                   <strong style={{color:"#e6edf3"}}>Overall:</strong> going-second share × (a Mega attacks turn 1 going second) + going-first share × (optimal or decent start going first).<br/>
                   <strong style={{color:"#4fc3f7"}}>Going first:</strong> turn 1 = items, abilities, bench, 1 attachment, 1 retreat; turn 2 = Supporter, 2nd attachment, evolve, attack. A spare attachment can pay a 1-energy retreat. Ignition is discarded at the end of its turn, so it only powers turn 2 as the turn-2 attachment.<br/>
+                  <strong style={{color:"#ff8a65"}}>Carmine:</strong> always played turn 1 going first if it can be reached (hand, Pokégear, Meowth ex, Ultra Ball → Meowth, Secret Box). Before it: bench basics, search to the Bench, the turn-1 attachment, Air Balloon, Stadium. Then the hand is discarded (a Boss or Mega in it is lost) and 5 new cards can still be used on turn 1.<br/>
+                  <strong style={{color:"#ff8a65"}}>Pokémon Catcher:</strong> an Item, so the Supporter stays free. Played turn 2 before choosing the Supporter, one at a time until heads (50% each).<br/>
                   <strong style={{color:"#ce93d8"}}>Scoop Up:</strong> also rescues a stranded Active Meowth ex — Scoop it, promote, replay it for Last-Ditch Catch.<br/>
                   <strong style={{color:"#ef5350"}}>Prizing:</strong> The Mega must be in the deck (not prized, not in hand) for Salvatore.
                 </p>
@@ -1086,7 +1220,13 @@ export default function App() {
                 <ST l="Combo 2a: Water → Mega Starmie (2nd)" v={`${pct(R.c2a_success,R.total)}%`} s={frac(R.c2a_success, R.total)} c={COL.c2a}/>
                 <ST l="Combo 2b: Ignition → Mega Starmie (2nd)" v={`${pct(R.c2b_success,R.total)}%`} s={frac(R.c2b_success, R.total)} c={COL.c2b}/>
                 <ST l="Combo 3: Water → Mega Froslass (2nd)" v={`${pct(R.c3_success,R.total)}%`} s={frac(R.c3_success, R.total)} c={COL.c3}/>
-                <ST l="Combo 1: Boss + Mega ready turn 2 (1st)" v={`${pct(R.c1_success,R.total)}%`} s={`optimal · ${pct(R.c1_ok,R.total)}% optimal or decent`} c={COL.c1}/>
+                <ST l="Combo 1: critical turn 2 (1st)" v={`${pct(R.c1_success,R.total)}%`} s={`Mega + energy + gust · ${pct(R.c1_attack,R.total)}% a Mega attacks · ${pct(R.c1_ok,R.total)}% good start`} c={COL.c1}/>
+              </div>
+
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:10}}>
+                <ST l="Carmine on turn 1 (1st)" v={`${pct(R.carmine,R.total)}%`} s={`${frac(R.carmine, R.total)} going-first games`} c="#ff8a65"/>
+                <ST l="After Carmine: a Mega attacks turn 2" v={R.carmine ? `${pct(R.carmine_attack,R.carmine)}%` : "—"} s={R.carmine ? `of Carmine games · ${frac(R.carmine_attack, R.carmine)}` : "Carmine never reached"} c="#ff8a65"/>
+                <ST l="After Carmine: critical turn 2" v={R.carmine ? `${pct(R.carmine_crit,R.carmine)}%` : "—"} s={R.carmine ? `of Carmine games · ${frac(R.carmine_crit, R.carmine)}` : "Carmine never reached"} c="#ff8a65"/>
               </div>
 
               <OutcomeBreakdown R={R} prev={savedRuns.find(r => r.outcome && r.id !== R.savedId)}/>
@@ -1104,13 +1244,16 @@ export default function App() {
                 <BD t="Combo 2a Paths" d={R.c2a} tot={R.c2a_success} st={R.total} c={COL.c2a}/>
                 <BD t="Combo 2b Paths" d={R.c2b} tot={R.c2b_success} st={R.total} c={COL.c2b}/>
                 <BD t="Combo 3 Paths" d={R.c3} tot={R.c3_success} st={R.total} c={COL.c3}/>
-                <BD t="Combo 1 Paths · how Boss was found" d={R.c1} tot={R.c1_success} st={R.total} c={COL.c1}/>
+                <BD t="Combo 1 critical · how the gust was found" d={R.c1} tot={R.c1_success} st={R.total} c={COL.c1} keys={FIRST_KEYS}/>
+                <BD t="Carmine on turn 1 · how it was found" d={R.carmineRoute} tot={R.carmine} st={R.total} c="#ff8a65" labels={CARMINE_LABELS}/>
               </div>
 
               <div style={{padding:12,background:"#0d1117",borderRadius:8,border:"1px solid #21262d"}}>
                 <label style={S.l2}>SEARCH CHAINS MODELED</label>
                 <div style={{display:"flex",flexDirection:"column",gap:5,marginTop:4}}>
                   <CH i="🎁" f="Secret Box (ACE SPEC)" t="Discard 3 → Salvatore + Balloon + best Item"/>
+                  <CH i="🃏" f="Carmine (going first)" t="Turn 1: set up, then discard hand → draw 5"/>
+                  <CH i="🪝" f="Pokémon Catcher" t="Turn 2 Item: heads → gust, Supporter still free"/>
                   <CH i="🔔" f="Call Bell" t="Going second, turn 1 only → any Supporter (Combos 2/3)"/>
                   <CH i="📋" f="Pokégear 3.0" t="Top 7 → Supporter (extra copies see a reshuffled deck)"/>
                   <CH i="🐱" f="Meowth ex" t="Played from hand to Bench → Supporter"/>
@@ -1149,8 +1292,10 @@ export default function App() {
                 <th style={{...S.th,minWidth:70,color:COL.c2a}}>C2a<br/><span style={S.thSub}>Water</span></th>
                 <th style={{...S.th,minWidth:70,color:COL.c2b}}>C2b<br/><span style={S.thSub}>Ignition</span></th>
                 <th style={{...S.th,minWidth:70,color:COL.c3}}>C3<br/><span style={S.thSub}>Froslass</span></th>
-                <th style={{...S.th,minWidth:60,color:COL.c1}}>1st<br/><span style={S.thSub}>optimal</span></th>
-                <th style={{...S.th,minWidth:60,color:COL.c1}}>1st<br/><span style={S.thSub}>opt+decent</span></th>
+                <th style={{...S.th,minWidth:60,color:COL.c1}}>1st<br/><span style={S.thSub}>critical</span></th>
+                <th style={{...S.th,minWidth:60,color:COL.c1}}>1st<br/><span style={S.thSub}>Mega atk</span></th>
+                <th style={{...S.th,minWidth:60,color:COL.c1}}>1st<br/><span style={S.thSub}>good</span></th>
+                <th style={{...S.th,minWidth:60,color:"#ff8a65"}}>Carm<br/><span style={S.thSub}>T1 / atk</span></th>
                 <th style={{...S.th,minWidth:60,color:COL.bad}}>MStuck</th>
                 <th style={{...S.th,minWidth:60,color:"#1D9E75"}}>M→Atk<br/><span style={S.thSub}>of M starts</span></th>
                 <th style={{...S.th,minWidth:50}}>Mull</th>
@@ -1172,7 +1317,9 @@ export default function App() {
                       <TDC v={r.c2b} best={bests?.c2b} color={COL.c2b}/>
                       <TDC v={r.c3} best={bests?.c3} color={COL.c3}/>
                       <TDC v={r.c1} best={bests?.c1} color={COL.c1}/>
+                      <TDC v={r.c1atk} best={bests?.c1atk} color={COL.c1}/>
                       <TDC v={r.c1ok} best={bests?.c1ok} color={COL.c1}/>
+                      <td style={{...S.td,color:"#ff8a65",fontWeight:700,fontSize:11}}>{r.carmine ?? "—"}% / {r.carmineAtk}{r.carmineAtk === "—" ? "" : "%"}</td>
                       <TDC v={r.meowthStuck} best={bests?.ms} color={COL.bad}/>
                       <TDC v={r.meowthAttack} best={bests?.ma} color="#1D9E75"/>
                       <td style={S.td}>{r.avgMull}</td>
@@ -1189,7 +1336,8 @@ export default function App() {
               <div style={{display:"flex",gap:14,flexWrap:"wrap",marginTop:4}}>
                 <DC label="Overall" a={savedRuns[0].overall} b={savedRuns[1].overall} higher/>
                 <DC label="Either" a={savedRuns[0].either} b={savedRuns[1].either} higher/>
-                <DC label="1st opt" a={savedRuns[0].c1} b={savedRuns[1].c1} higher/>
+                <DC label="1st crit" a={savedRuns[0].c1} b={savedRuns[1].c1} higher/>
+                <DC label="1st atk" a={savedRuns[0].c1atk} b={savedRuns[1].c1atk} higher/>
                 <DC label="1st ok" a={savedRuns[0].c1ok} b={savedRuns[1].c1ok} higher/>
                 <DC label="C2a" a={savedRuns[0].c2a} b={savedRuns[1].c2a} higher/>
                 <DC label="C2b" a={savedRuns[0].c2b} b={savedRuns[1].c2b} higher/>
@@ -1341,8 +1489,9 @@ function OutcomeBreakdown({ R, prev }) {
 
 // Going-first donut colors: blue = optimal, teal = decent, gray/coral = failures
 const OUT_FIRST_COL = {
-  o_both: "#185FA5", o_starmie: "#378ADD", o_froslass: "#85B7EB",
-  d_salvo_new: "#085041", d_hilda: "#0F6E56", d_salvatore: "#1D9E75", d_lillies: "#5DCAA5",
+  o_boss: "#185FA5", o_catcher: "#378ADD",
+  a_hand: "#3C3489", a_hilda: "#534AB7", a_salvatore: "#AFA9EC",
+  d_salvo_new: "#085041", d_boss_hilda: "#0F6E56", d_salvatore: "#1D9E75", d_lillies: "#5DCAA5",
   f_meowth: "#993C1D", f_energy: "#D85A30", f_wally: "#F0997B", f_none: "#5F5E5A", f_other: "#888780",
 };
 function OutcomeFirst({ R, prev }) {
@@ -1353,28 +1502,30 @@ function OutcomeFirst({ R, prev }) {
     d: P ? (100 * (R.outcomeFirst[o.k] || 0)) / N - (P[o.k] || 0) : null }));
   const sumG = (g) => items.filter(x => x.g === g).reduce((s, x) => s + x.n, 0);
   const sumP = (g) => P ? OUTCOMES_FIRST.filter(o => o.g === g).reduce((s, o) => s + (P[o.k] || 0), 0) : null;
-  const nO = sumG("o"), nD = sumG("d"), nF = sumG("f");
+  const nO = sumG("o"), nA = sumG("a"), nD = sumG("d"), nF = sumG("f");
   const p = (n) => `${(100 * n / N).toFixed(2)}%`;
   const dd = (n, g) => P ? (100 * n) / N - sumP(g) : null;
   return (
     <div style={{padding:12,background:"#0d1117",borderRadius:8,border:"1px solid #21262d"}}>
       <label style={S.l2}>OUTCOME BREAKDOWN · GOING FIRST (YOUR TURN 2)</label>
       <div style={{fontSize:10,color:"#484f58",margin:"-2px 0 10px",lineHeight:1.5}}>
-        Optimal = Boss's Orders + Mega in hand + its pre-evolution in play since turn 1 + energy to attack, Mega able to be Active on turn 2.
-        Each game counts once, in the order listed.{P ? <> Changes vs saved run <span style={{color:"#c9d1d9"}}>"{prev.name}"</span>, in points.</> : null}
+        Carmine is played on turn 1 whenever it can be reached ({p(R.carmine || 0)} of games). Critical = a Mega attacks on turn 2 with energy
+        and a gust: Boss's Orders, or Pokémon Catcher heads with Hilda / Salvatore / the Mega already in hand. Each game counts once, in the order listed.{P ? <> Changes vs saved run <span style={{color:"#c9d1d9"}}>"{prev.name}"</span>, in points.</> : null}
       </div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:18,alignItems:"start"}}>
         <Donut rings={[
             { r0: 62, r1: 84, total: N, items: [
-              { k: "o", label: "Optimal", n: nO, color: "#0C447C" },
+              { k: "o", label: "Critical", n: nO, color: "#0C447C" },
+              { k: "a", label: "Mega attacks, no gust", n: nA, color: "#26215C" },
               { k: "d", label: "Decent", n: nD, color: "#085041" },
               { k: "f", label: "Failure", n: nF, color: "#444441" } ] },
             { r0: 90, r1: 140, total: N, items },
           ]}
-          center={p(nO)} sub="optimal start" fmt={(n) => p(n)}
+          center={p(nO)} sub="critical start" fmt={(n) => p(n)}
           delta={P ? { d: dd(nO, "o"), goodUp: true } : null}/>
         <OutLegend fmt={p} groups={[
-          { title: `Optimal · ${p(nO)}`, d: dd(nO, "o"), goodUp: true, items: items.filter(x => x.g === "o") },
+          { title: `Critical · ${p(nO)}`, d: dd(nO, "o"), goodUp: true, items: items.filter(x => x.g === "o") },
+          { title: `Mega attacks, no gust · ${p(nA)}`, d: dd(nA, "a"), goodUp: true, items: items.filter(x => x.g === "a") },
           { title: `Decent · ${p(nD)}`, d: dd(nD, "d"), goodUp: true, items: items.filter(x => x.g === "d") },
           { title: `Failure · ${p(nF)}`, d: dd(nF, "f"), goodUp: false, items: items.filter(x => x.g === "f") },
         ]}/>
@@ -1386,7 +1537,7 @@ function OutcomeFirst({ R, prev }) {
 function TDC({v,best,color}){ const n=parseFloat(v); const is=best!=null&&!isNaN(n)&&n===best; return <td style={{...S.td,color,fontWeight:700,background:is?"rgba(255,255,255,0.06)":undefined}}>{v==null?"—":isNaN(n)?v:`${v}%`}</td>; }
 function DC({label,a,b,higher}){ const na=parseFloat(a), nb=parseFloat(b); if(isNaN(na)||isNaN(nb)) return(<div style={{display:"flex",alignItems:"center",gap:6,fontSize:11}}><span style={{color:"#8b949e",minWidth:40}}>{label}</span><span style={{color:"#6e7681"}}>—</span></div>); const n=+(na-nb).toFixed(2); const g=higher?n>0:n<0; return(<div style={{display:"flex",alignItems:"center",gap:6,fontSize:11}}><span style={{color:"#8b949e",minWidth:40}}>{label}</span><span style={{fontWeight:700,color:n===0?"#6e7681":g?"#66bb6a":"#ef5350",fontSize:12}}>{n>0?"+":""}{n.toFixed(2)}%</span>{n!==0&&<span style={{fontSize:10,color:g?"#66bb6a":"#ef5350"}}>{g?"▲":"▼"}</span>}</div>); }
 function ST({l,v,s,c,dg,big}){ return(<div style={{padding:14,borderRadius:10,border:"1px solid #30363d",borderTop:`3px solid ${c}`,background:dg?"rgba(239,83,80,0.06)":"rgba(255,255,255,0.02)"}}><div style={{fontSize:9,color:"#8b949e",fontWeight:600,letterSpacing:".06em",marginBottom:6,textTransform:"uppercase"}}>{l}</div><div style={{fontSize:big?36:28,fontWeight:700,lineHeight:1,marginBottom:5,color:c}}>{v}</div><div style={{fontSize:10,color:"#484f58"}}>{s}</div></div>); }
-function BD({t,d,tot,st,c}){ return(<div style={{padding:12,background:"#0d1117",borderRadius:8,border:"1px solid #21262d",borderTop:`2px solid ${c}`}}><div style={{fontSize:10,fontWeight:700,color:"#c9d1d9",letterSpacing:".06em",marginBottom:10,textTransform:"uppercase"}}>{t}</div>{Object.entries(METHOD_LABELS).map(([k,label])=>{ const n=d[k]||0; const w=tot>0?(n/tot)*100:0; return(<div key={k} style={{marginBottom:8}}><div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:"#8b949e",marginBottom:3}}><span>{label}</span><span style={{color:"#6e7681"}}>{n.toLocaleString()} ({st>0?((n/st)*100).toFixed(2):"0"}%)</span></div><div style={{height:5,background:"#21262d",borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",borderRadius:3,width:`${w}%`,background:c,transition:"width .3s",minWidth:n>0?1:0}}/></div></div>);})}</div>); }
+function BD({t,d,tot,st,c,keys,labels=METHOD_LABELS}){ return(<div style={{padding:12,background:"#0d1117",borderRadius:8,border:"1px solid #21262d",borderTop:`2px solid ${c}`}}><div style={{fontSize:10,fontWeight:700,color:"#c9d1d9",letterSpacing:".06em",marginBottom:10,textTransform:"uppercase"}}>{t}</div>{(keys||(labels===METHOD_LABELS?SECOND_KEYS:Object.keys(labels))).map(k=>{ const label=labels[k]; const n=d[k]||0; const w=tot>0?(n/tot)*100:0; return(<div key={k} style={{marginBottom:8}}><div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:"#8b949e",marginBottom:3}}><span>{label}</span><span style={{color:"#6e7681"}}>{n.toLocaleString()} ({st>0?((n/st)*100).toFixed(2):"0"}%)</span></div><div style={{height:5,background:"#21262d",borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",borderRadius:3,width:`${w}%`,background:c,transition:"width .3s",minWidth:n>0?1:0}}/></div></div>);})}</div>); }
 function CB({c,t,d}){ return(<div style={{padding:"8px 12px",background:"#0d1117",borderRadius:8,border:"1px solid #30363d",borderLeft:`3px solid ${c}`}}><div style={{fontSize:10,fontWeight:700,color:c,letterSpacing:".08em",marginBottom:3}}>{t}</div><p style={{fontSize:11,color:"#8b949e",margin:0,lineHeight:1.5}}>{d}</p></div>); }
 function CH({i,f,t}){ return(<div style={{display:"flex",alignItems:"center",gap:8,fontSize:11,flexWrap:"wrap"}}><span style={{width:18,textAlign:"center"}}>{i}</span><span style={{color:"#c9d1d9",fontWeight:600,minWidth:175}}>{f}</span><span style={{color:"#484f58"}}>→</span><span style={{color:"#8b949e"}}>{t}</span></div>); }
 
