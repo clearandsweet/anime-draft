@@ -283,6 +283,9 @@ export default function HomePage() {
             <Link href="/shelf" className="v2-btn primary">
               Figure picks
             </Link>
+            <Link href="/fed-crypto" className="v2-btn primary">
+              Fed odds vs. crypto (live)
+            </Link>
           </div>
         </article>
       </section>
