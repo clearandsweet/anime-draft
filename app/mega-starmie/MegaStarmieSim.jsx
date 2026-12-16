@@ -638,24 +638,7 @@ function makeFirstSolver(h8, late, d, openTypes, orders, stuck, junkSpent = 0, o
       return moveOK(["meowth_ex", X], reqs, slots.length >= 1, pgcb);
     });
   }
-  // Forced Meowth start: can Meowth ex leave the Active Spot on turn 1 itself, before the opponent's turn?
-  // Only turn-1 cards (h8, or what was played before Carmine): Switch / Scoop Up, or one retreat that is free
-  // (Air Balloon, Latias ex) or paid with the turn-1 attachment. Checked on its own, so a card it uses may
-  // also be counted by the turn-2 attack (a small overcount).
-  function escapeT1() {
-    const others = [...new Set([...h8, ...d].filter(c => c.isBasic && c.type !== "meowth_ex").map(c => c.type))];
-    if (pre) for (const t of pre.inPlay) if (t !== "meowth_ex" && !others.includes(t)) others.push(t);
-    const sw = cnt(h8, "switch_card") + Math.min(1, cnt(h8, "scoop_up"));
-    const ab = cnt(h8, "air_balloon") + (pre ? pre.AB : 0);
-    const pay = slots.some(x => x.e);
-    const latiasT1 = has(h8, "latias_ex") || inPlay("latias_ex");
-    return others.some(X => {
-      const reqs = has(h8, X) || inPlay(X) ? [] : [X];
-      if ((sw > 0 || ab > 0 || pay || latiasT1) && canFetch(reqs, pgcb)) return true;
-      return X !== "latias_ex" && !latiasT1 && canFetch([...reqs, "latias_ex"], pgcb);
-    });
-  }
-  return { attack, access, escapeOK, escapeT1, salvatoreFresh, catchHit, hasEnergy: slots.length > 0, h9 };
+  return { attack, access, escapeOK, salvatoreFresh, catchHit, hasEnergy: slots.length > 0, h9 };
 }
 
 // Secret Box going first: Supporter + Air Balloon + Surfing Beach + one Item (Pokémon Catcher counts here).
@@ -663,21 +646,7 @@ const BOX_ITEMS_FIRST = [...BOX_ITEMS, "pokemon_catcher"];
 
 // One going-first game → { cat, method }. method = how the gust's Supporter was found (critical games only).
 function evalFirst(h8, late, dF, openTypes, stuck, opt = {}) {
-  const r = evalFirstCat(h8, late, dF, openTypes, stuck, opt);
-  // esc1: for a forced Meowth start, Meowth ex can leave the Active Spot on turn 1 (with or without Carmine)
-  if (stuck) {
-    const fs = makeFirstSolver(h8, late, dF, openTypes, [dF], stuck, 0, opt);
-    r.esc1 = fs.escapeT1();
-    if (!r.esc1 && has(h8, "secret_box") && has(dF, "air_balloon")) {
-      // Secret Box on turn 1 brings an Air Balloon + an Item (its 3 discards permitting); something else
-      // has to be on the Bench to retreat to (already there, or the Box's Poffin / Nest Ball / Ultra Ball).
-      const rest = h8.filter((c, i) => i !== h8.findIndex(x => x.type === "secret_box"));
-      const benchOK = rest.some(c => c.isBasic && c.type !== "meowth_ex") || (opt.pre && [...opt.pre.inPlay].some(t => t !== "meowth_ex")) ||
-        (["poffin", "nest_ball", "ultra_ball"].some(t => has(dF, t)) && dF.some(c => c.isBasic && c.type !== "meowth_ex"));
-      r.esc1 = benchOK && (!DISCARDS || junkCount(rest) + cnt(rest, "pokegear") + cnt(rest, "call_bell") >= 3);
-    }
-  }
-  return r;
+  return evalFirstCat(h8, late, dF, openTypes, stuck, opt);
 }
 function evalFirstCat(h8, late, dF, openTypes, stuck, opt = {}) {
   const fs = makeFirstSolver(h8, late, dF, openTypes, [dF], stuck, 0, opt);
@@ -749,8 +718,9 @@ function simulate(deckCards, iterations, carmineMode = "smart") {
     c1_attack: 0,          // going first: a Mega attacks on turn 2 (critical or not)
     carmine: 0,            // going first: Carmine played on turn 1
     carmine_attack: 0, carmine_crit: 0, carmine_skip: 0,
-    // Effective (Meowth-adjusted): a forced Meowth ex start only counts as a success if Meowth leaves the
-    // Active Spot on our first turn and a Mega still attacks at the first chance (turn 1 going 2nd, turn 2 going 1st).
+    // Effective (Meowth-adjusted): a forced Meowth ex start only counts as a success if Meowth gets out of the
+    // Active Spot and a Mega still attacks at the first chance (turn 1 going 2nd; turn 2 going 1st, where the
+    // switch or retreat can come on turn 1 or turn 2).
     first_stuck: 0,        // going-first games with a forced Meowth start
     c1_eff: 0,             // going first: good start, but forced Meowth starts only when excused
     c1_eff_crit: 0,        // going first: critical, forced Meowth starts only when excused
@@ -907,7 +877,7 @@ function simulate(deckCards, iterations, carmineMode = "smart") {
       if (g === "o") { R.c1_success++; R.c1[r.method]++; }
       if (g === "o" || g === "a") R.c1_attack++;
       if (g !== "f") R.c1_ok++;
-      const excused = stuck && (g === "o" || g === "a") && r.esc1;
+      const excused = stuck && (g === "o" || g === "a"); // a Mega attacking turn 2 means Meowth already got out
       if (stuck) { R.first_stuck++; if (excused) R.stuck_excused1++; }
       if (g !== "f" && (!stuck || excused)) R.c1_eff++;
       if (g === "o" && (!stuck || excused)) R.c1_eff_crit++;
@@ -1248,7 +1218,7 @@ export default function App() {
                   <strong style={{color:"#ce93d8"}}>Resources:</strong> Each search card, Switch, Scoop and Balloon is spent once per plan.<br/>
                   <strong style={{color:"#ce93d8"}}>Discards:</strong> Ultra Ball (2) and Secret Box (3) are paid only with cards that turn's combo doesn't use.<br/>
                   <strong style={{color:"#e6edf3"}}>Overall:</strong> going-second share × (a Mega attacks turn 1 going second) + going-first share × (good start going first: critical, Mega attacks, or decent).<br/>
-                  <strong style={{color:"#e6edf3"}}>Effective (headline):</strong> the overall rate, but a forced Meowth ex start counts only if Meowth leaves the Active Spot on your first turn and a Mega still attacks at the first chance (turn 1 going second, turn 2 going first). Going second this changes nothing, since attacking turn 1 already means Meowth got out; going first, a Meowth start that only reaches Boss / Hilda / Salvatore for turn 2 no longer counts.<br/>
+                  <strong style={{color:"#e6edf3"}}>Effective (headline):</strong> the overall rate, but a forced Meowth ex start counts only if Meowth gets out of the Active Spot and a Mega still attacks at the first chance (turn 1 going second; turn 2 going first, with the switch or retreat on turn 1 or 2). Going second this changes nothing, since attacking turn 1 already means Meowth got out; going first, a Meowth start that only reaches Boss / Hilda / Salvatore for turn 2 no longer counts.<br/>
                   <strong style={{color:"#4fc3f7"}}>Going first:</strong> turn 1 = items, abilities, bench, 1 attachment, 1 retreat; turn 2 = Supporter, 2nd attachment, evolve, attack. A spare attachment can pay a 1-energy retreat. Ignition is discarded at the end of its turn, so it only powers turn 2 as the turn-2 attachment.<br/>
                   <strong style={{color:"#ff8a65"}}>Carmine:</strong> Smart (default) skips it when the opening hand, without the turn-2 draw, already sets up a Mega attack on turn 2; otherwise (and always under Always) it is played turn 1 going first if it can be reached (hand, Pokégear, Meowth ex, Ultra Ball → Meowth, Secret Box). Before it: bench basics, search to the Bench, the turn-1 attachment, Air Balloon, Stadium. Then the hand is discarded (a Boss or Mega in it is lost) and 5 new cards can still be used on turn 1.<br/>
                   <strong style={{color:"#ff8a65"}}>Pokémon Catcher:</strong> an Item, so the Supporter stays free. Played turn 2 before choosing the Supporter, one at a time until heads (50% each).<br/>
