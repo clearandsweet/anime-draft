@@ -698,7 +698,7 @@ function evalFirst(h8, late, dF, openTypes, stuck, opt = {}) {
   return { cat };
 }
 
-function simulate(deckCards, iterations) {
+function simulate(deckCards, iterations, carmineMode = "smart") {
   const R = {
     total: iterations, mulligans: 0,
     meowth_stuck: 0,      // every basic in the opening 7 is Meowth ex (1 or 2+), counted once
@@ -714,7 +714,7 @@ function simulate(deckCards, iterations) {
     c1_ok: 0,              // going first: critical, attack or decent start
     c1_attack: 0,          // going first: a Mega attacks on turn 2 (critical or not)
     carmine: 0,            // going first: Carmine played on turn 1
-    carmine_attack: 0, carmine_crit: 0,
+    carmine_attack: 0, carmine_crit: 0, carmine_skip: 0,
     carmineRoute: Object.fromEntries(CARMINE_ROUTES.map(k => [k, 0])),
   };
 
@@ -854,7 +854,12 @@ function simulate(deckCards, iterations) {
     // ── COMBO 1 (going first): Carmine on turn 1 if it can be reached, then the turn-2 board ──
     {
       const flips = [0, 1, 2, 3].map(() => Math.random() < 0.5); // Pokémon Catcher coin flips for this game
-      const cs = carmineStart(h, d, stuck);
+      let cs = carmineStart(h, d, stuck);
+      // Smart Carmine: keep the hand when it already sets up a turn-2 attack without the turn-2 draw.
+      if (cs && carmineMode !== "always") {
+        const set = FIRST_GROUP[evalFirst(h, [], d, openTypes, stuck, { flips }).cat];
+        if (set === "o" || set === "a") { R.carmine_skip++; cs = null; }
+      }
       const r = cs ? evalFirst(cs.C5, cs.late, cs.dF, openTypes, stuck, { pre: cs.pre, flips })
                    : evalFirst(h, d.slice(0, 1), d.slice(1), openTypes, stuck, { flips });
       const g = FIRST_GROUP[r.cat];
@@ -949,6 +954,7 @@ const CARMINE_LABELS = { direct: "Carmine in hand", via_pokegear: "Pokégear 3.0
 // Overall good start = P(go 2nd) × P(a Mega attacks turn 1 going 2nd) + P(go 1st) × P(critical, attack or decent going 1st).
 // "Strict" uses only the critical going-first start. p2 is a fraction (0–1).
 const P2_KEY = "combo-sim-p2";
+const CARMINE_KEY = "combo-sim-carmine";
 function overallOf(R, p2) {
   const t = R.total, e = R.either_success / t, ok = (R.c1_ok || 0) / t, opt = R.c1_success / t;
   return { good: 100 * (p2 * e + (1 - p2) * ok), strict: 100 * (p2 * e + (1 - p2) * opt) };
@@ -978,6 +984,9 @@ export default function App() {
   const p2 = Math.min(100, Math.max(0, isNaN(p2Pct) ? 87.5 : p2Pct)) / 100;
   // Read the saved share after mount (keeps server-rendered and first client render identical).
   useEffect(() => { try { const v = parseFloat(window.localStorage.getItem(P2_KEY)); if (!isNaN(v)) setP2Pct(v); } catch {} }, []);
+  const [carmineMode, setCarmineMode] = useState("smart");
+  useEffect(() => { try { const v = window.localStorage.getItem(CARMINE_KEY); if (v === "smart" || v === "always") setCarmineMode(v); } catch {} }, []);
+  const changeCarmine = (v) => { setCarmineMode(v); try { window.localStorage.setItem(CARMINE_KEY, v); } catch {} };
   const changeP2 = (v) => { setP2Pct(v); try { if (!isNaN(v)) window.localStorage.setItem(P2_KEY, String(v)); } catch {} };
 
   useEffect(() => { loadRuns().then(setSavedRuns); }, []);
@@ -1016,11 +1025,11 @@ export default function App() {
 
     setRunning(true);
     setTimeout(() => {
-      const r = simulate(cards, iterations);
-      r.warnings = w; r.iterations = iterations; r.flags = flags;
+      const r = simulate(cards, iterations, carmineMode);
+      r.warnings = w; r.iterations = iterations; r.flags = flags; r.carmineMode = carmineMode;
       setResults(r); setRunning(false);
     }, 50);
-  }, [deckText, iterations]);
+  }, [deckText, iterations, carmineMode]);
 
   const saveRun = useCallback(async () => {
     if (!results) return;
@@ -1035,6 +1044,7 @@ export default function App() {
       id: Date.now(), name: runName.trim() || `Run ${savedRuns.length + 1}`,
       timestamp: new Date().toLocaleString(), iterations: results.iterations || t,
       c1: p(results.c1_success, t), c1ok: p(results.c1_ok, t), c1atk: p(results.c1_attack, t),
+      carmineMode: results.carmineMode || "smart",
       carmine: p(results.carmine, t), carmineAtk: results.carmine ? ((100 * results.carmine_attack) / results.carmine).toFixed(2) : "—",
       outcomeFirst: Object.fromEntries(OUTCOMES_FIRST.map(o => [o.k, +((100 * (results.outcomeFirst?.[o.k] || 0)) / t).toFixed(3)])),
       c2a: p(results.c2a_success, t), c2b: p(results.c2b_success, t), c3: p(results.c3_success, t),
@@ -1122,6 +1132,16 @@ export default function App() {
               <span style={{fontSize:10,color:"#484f58"}}>Weights the overall estimate. Default 87.5, for a deck that chooses to go second.</span>
             </div>
           </div>
+          <div style={{marginTop:10}}>
+            <label style={S.l2}>CARMINE GOING FIRST</label>
+            <div style={{display:"flex",alignItems:"center",gap:8}}>
+              <div style={{display:"flex",gap:3}}>
+                {[["smart","Smart"],["always","Always"]].map(([k,l]) => (
+                  <button key={k} style={{...S.ib,...(carmineMode===k?S.iba:{})}} onClick={() => changeCarmine(k)}>{l}</button>))}
+              </div>
+              <span style={{fontSize:10,color:"#484f58"}}>Smart keeps the opening hand when it already sets up a turn-2 attack. Always plays Carmine whenever it can be reached.</span>
+            </div>
+          </div>
 
           <div style={S.cr}>
             <div>
@@ -1165,7 +1185,7 @@ export default function App() {
               <div style={{fontSize:48,opacity:.25}}>⚡</div>
               <p style={S.ept}>Paste your deck list and hit Run</p>
               <div style={{display:"flex",flexDirection:"column",gap:8,width:"100%",maxWidth:500,marginTop:6}}>
-                <CB c={COL.c1} t="COMBO 1 — Going First (your turn 2)" d="Turn 1: Carmine whenever it can be reached (set up the board, then a new hand of 5). Critical: a Mega attacks on turn 2 with energy + a gust (Boss's Orders, or Pokémon Catcher heads so Hilda / Salvatore can be the Supporter). Also counted: a Mega attacks with no gust, and Boss or Hilda for turn 2."/>
+                <CB c={COL.c1} t="COMBO 1 — Going First (your turn 2)" d="Turn 1: Carmine (set up the board, then a new hand of 5), unless your hand already sets up a turn-2 attack (Smart, the default) — or every time (Always). Critical: a Mega attacks on turn 2 with energy + a gust (Boss's Orders, or Pokémon Catcher heads so Hilda / Salvatore can be the Supporter). Also counted: a Mega attacks with no gust, and Boss or Hilda for turn 2."/>
                 <CB c={COL.c2a} t="COMBO 2a — Water → Mega Starmie ex (2nd)" d="Staryu + Basic or Bubbly {W} + Salvatore → Jet Blow. Starmie not all prized."/>
                 <CB c={COL.c2b} t="COMBO 2b — Ignition → Mega Starmie ex (2nd)" d="Ignition on the Evolution = {C}{C}{C} → Nebula Beam."/>
                 <CB c={COL.c3} t="COMBO 3 — Water → Mega Froslass ex (2nd)" d="Snorunt + Basic or Bubbly {W} + Salvatore → Resentful Refrain. Ignition can't pay {W}."/>
@@ -1180,9 +1200,9 @@ export default function App() {
                   <strong style={{color:"#f48fb1"}}>Mew ex:</strong> 0RC pivot. Memory Helix copying isn't a separate route — it never adds a T1 line Mew's free retreat doesn't already give.<br/>
                   <strong style={{color:"#ce93d8"}}>Resources:</strong> Each search card, Switch, Scoop and Balloon is spent once per plan.<br/>
                   <strong style={{color:"#ce93d8"}}>Discards:</strong> Ultra Ball (2) and Secret Box (3) are paid only with cards that turn's combo doesn't use.<br/>
-                  <strong style={{color:"#e6edf3"}}>Overall:</strong> going-second share × (a Mega attacks turn 1 going second) + going-first share × (optimal or decent start going first).<br/>
+                  <strong style={{color:"#e6edf3"}}>Overall:</strong> going-second share × (a Mega attacks turn 1 going second) + going-first share × (good start going first: critical, Mega attacks, or decent).<br/>
                   <strong style={{color:"#4fc3f7"}}>Going first:</strong> turn 1 = items, abilities, bench, 1 attachment, 1 retreat; turn 2 = Supporter, 2nd attachment, evolve, attack. A spare attachment can pay a 1-energy retreat. Ignition is discarded at the end of its turn, so it only powers turn 2 as the turn-2 attachment.<br/>
-                  <strong style={{color:"#ff8a65"}}>Carmine:</strong> always played turn 1 going first if it can be reached (hand, Pokégear, Meowth ex, Ultra Ball → Meowth, Secret Box). Before it: bench basics, search to the Bench, the turn-1 attachment, Air Balloon, Stadium. Then the hand is discarded (a Boss or Mega in it is lost) and 5 new cards can still be used on turn 1.<br/>
+                  <strong style={{color:"#ff8a65"}}>Carmine:</strong> Smart (default) skips it when the opening hand, without the turn-2 draw, already sets up a Mega attack on turn 2; otherwise (and always under Always) it is played turn 1 going first if it can be reached (hand, Pokégear, Meowth ex, Ultra Ball → Meowth, Secret Box). Before it: bench basics, search to the Bench, the turn-1 attachment, Air Balloon, Stadium. Then the hand is discarded (a Boss or Mega in it is lost) and 5 new cards can still be used on turn 1.<br/>
                   <strong style={{color:"#ff8a65"}}>Pokémon Catcher:</strong> an Item, so the Supporter stays free. Played turn 2 before choosing the Supporter, one at a time until heads (50% each).<br/>
                   <strong style={{color:"#ce93d8"}}>Scoop Up:</strong> also rescues a stranded Active Meowth ex — Scoop it, promote, replay it for Last-Ditch Catch.<br/>
                   <strong style={{color:"#ef5350"}}>Prizing:</strong> The Mega must be in the deck (not prized, not in hand) for Salvatore.
@@ -1224,7 +1244,7 @@ export default function App() {
               </div>
 
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:10}}>
-                <ST l="Carmine on turn 1 (1st)" v={`${pct(R.carmine,R.total)}%`} s={`${frac(R.carmine, R.total)} going-first games`} c="#ff8a65"/>
+                <ST l={`Carmine on turn 1 (1st) · ${R.carmineMode === "always" ? "always" : "smart"}`} v={`${pct(R.carmine,R.total)}%`} s={R.carmineMode === "always" ? `${frac(R.carmine, R.total)} going-first games` : `kept the hand instead in ${pct(R.carmine_skip || 0,R.total)}% (attack already set up)`} c="#ff8a65"/>
                 <ST l="After Carmine: a Mega attacks turn 2" v={R.carmine ? `${pct(R.carmine_attack,R.carmine)}%` : "—"} s={R.carmine ? `of Carmine games · ${frac(R.carmine_attack, R.carmine)}` : "Carmine never reached"} c="#ff8a65"/>
                 <ST l="After Carmine: critical turn 2" v={R.carmine ? `${pct(R.carmine_crit,R.carmine)}%` : "—"} s={R.carmine ? `of Carmine games · ${frac(R.carmine_crit, R.carmine)}` : "Carmine never reached"} c="#ff8a65"/>
               </div>
@@ -1307,7 +1327,7 @@ export default function App() {
                   return (
                     <tr key={r.id} style={{background:hl?"rgba(79,195,247,0.08)":"transparent",animation:hl?"flash 2s ease":"none"}}>
                       <td style={{...S.td,textAlign:"left"}}>
-                        <div style={{fontWeight:600,color:"#e6edf3",fontSize:11}}>{r.name}</div>
+                        <div style={{fontWeight:600,color:"#e6edf3",fontSize:11}}>{r.name}{r.carmineMode === "always" ? <span style={{color:"#ff8a65",fontWeight:400}}> · Carmine always</span> : null}</div>
                         <div style={{fontSize:9,color:"#484f58",marginTop:1}}>{r.timestamp}</div>
                       </td>
                       <td style={S.td}>{(r.iterations/1000).toFixed(0)}K</td>
@@ -1509,7 +1529,8 @@ function OutcomeFirst({ R, prev }) {
     <div style={{padding:12,background:"#0d1117",borderRadius:8,border:"1px solid #21262d"}}>
       <label style={S.l2}>OUTCOME BREAKDOWN · GOING FIRST (YOUR TURN 2)</label>
       <div style={{fontSize:10,color:"#484f58",margin:"-2px 0 10px",lineHeight:1.5}}>
-        Carmine is played on turn 1 whenever it can be reached ({p(R.carmine || 0)} of games). Critical = a Mega attacks on turn 2 with energy
+        {R.carmineMode === "always" ? <>Carmine is played on turn 1 whenever it can be reached ({p(R.carmine || 0)} of games).</>
+          : <>Carmine is played on turn 1 ({p(R.carmine || 0)} of games) unless the opening hand already sets up a turn-2 attack ({p(R.carmine_skip || 0)} kept the hand).</>} Critical = a Mega attacks on turn 2 with energy
         and a gust: Boss's Orders, or Pokémon Catcher heads with Hilda / Salvatore / the Mega already in hand. Each game counts once, in the order listed.{P ? <> Changes vs saved run <span style={{color:"#c9d1d9"}}>"{prev.name}"</span>, in points.</> : null}
       </div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:18,alignItems:"start"}}>
