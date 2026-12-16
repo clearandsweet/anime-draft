@@ -691,7 +691,7 @@ function evalFirstCat(h8, late, dF, openTypes, stuck, opt = {}) {
   else if (fs.salvatoreFresh("staryu") || fs.salvatoreFresh("snorunt") ||
     firstBox("salvatore").some(b => b.salvatoreFresh("staryu") || b.salvatoreFresh("snorunt"))) cat = "d_salvo_new";
   else if (fs.access("boss") || fs.access("hilda")) cat = "d_boss_hilda";
-  else if (fs.access("salvatore") && fs.hasEnergy) cat = "d_salvatore";
+  else if (fs.access("salvatore") && fs.hasEnergy && T.some(t => has(dF, MEGA_OF[t]))) cat = "d_salvatore"; // Salvatore needs a Mega still in the deck
   else if (fs.access("lillies")) cat = "d_lillies";
   else if (!fs.hasEnergy) cat = "f_energy";
   else {
