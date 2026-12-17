@@ -1290,7 +1290,7 @@ export default function App() {
 
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:10}}>
                 <ST l="Forced Start Meowth" v={`${pct(R.meowth_stuck,R.total)}%`} s={R.stuck_excused2 != null ? `still a success: ${pct(R.stuck_excused2,R.total)}% going 2nd · ${pct(R.stuck_excused1,R.total)}% going 1st` : `${R.meowth_stuck.toLocaleString()} games`} c={COL.bad} dg/>
-                <ST l="Stuck (No Rescue)" v={`${pct(R.meowth_no_rescue,R.total)}%`} s="Forced Meowth start with no other Basic in hand and no search card that can bench one on turn 1. With nothing on the Bench, Switch, Air Balloon, Scoop Up, Latias or a retreat can't get Meowth out" c={COL.bad} dg/>
+                <ST l="Stuck (No Rescue)" v={`${pct(R.meowth_no_rescue,R.total)}%`} s="Forced Meowth start with no other Basic in hand and no search card that can bench one on turn 1." c={COL.bad} dg/>
                 <ST l="Starmie Prized" v={`${pct(R.starmie_prized,R.total)}%`} s={`${R.starmie_prized.toLocaleString()}`} c="#7986cb" dg/>
                 <ST l="Froslass Prized" v={`${pct(R.froslass_prized,R.total)}%`} s={`${R.froslass_prized.toLocaleString()}`} c="#80deea" dg/>
                 <ST l="Avg Mulligans" v={(R.mulligans/R.total).toFixed(3)} s={`${R.mulligans.toLocaleString()} total`} c="#ffa726"/>
