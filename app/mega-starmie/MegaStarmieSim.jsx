@@ -16,6 +16,7 @@ const CARD_TYPES = {
   meowth_ex: /\bmeowth\s*ex\b/i,
   mew_ex: /\bmew(\s*ex)?\b/i,       // "Mew" or "Mew ex" (\b stops it matching Mewtwo)
   psyduck: /\bpsyduck\b/i,
+  budew: /\bbudew\b/i,             // Budew (PRE) — Itchy Pollen, 0 retreat
   latias_ex: /\blatias\s*ex\b/i,
   tatsugiri: /\btatsugiri\b/i,
   munkidori: /\bmunkidori\b/i,
@@ -50,7 +51,7 @@ const CARD_TYPES = {
   tr_zubat: new RegExp(`\\b${TR}zubat\\b`, "i"),
 };
 
-const ZERO_RETREAT = new Set(["tr_mimikyu", "mew_ex"]);
+const ZERO_RETREAT = new Set(["tr_mimikyu", "mew_ex", "budew"]);
 const NONZERO_RETREAT = new Set([
   "staryu", "snorunt", "meowth_ex", "tr_zubat", "tr_articuno",
   "tatsugiri", "latias_ex", "munkidori", "genesect", "genesect_ex", "psyduck",
@@ -58,7 +59,7 @@ const NONZERO_RETREAT = new Set([
 // Rule Box basics — Poké Pad can't fetch these
 const RULE_BOX = new Set(["meowth_ex", "mew_ex", "latias_ex", "genesect_ex"]);
 // Basics with ≤70 HP that matter as fetch targets — Buddy-Buddy Poffin eligible
-const POFFIN_OK = new Set(["staryu", "snorunt", "tatsugiri"]);
+const POFFIN_OK = new Set(["staryu", "snorunt", "tatsugiri", "budew"]);
 // Water basics — Surfing Beach can swap an Active one with a Benched one
 const WATER_BASICS = new Set(["staryu", "snorunt", "psyduck"]);
 
@@ -66,7 +67,7 @@ const BASIC_TYPES = new Set([
   "staryu", "snorunt", "meowth_ex", "mew_ex",
   "tr_mimikyu", "tr_articuno", "tr_zubat",
   "tatsugiri", "latias_ex",
-  "munkidori", "genesect", "genesect_ex", "psyduck",
+  "munkidori", "genesect", "genesect_ex", "psyduck", "budew",
   "basic_pokemon",
 ]);
 
@@ -1207,12 +1208,12 @@ export default function App() {
                 <CB c={COL.c2b} t="COMBO 2b — Ignition → Mega Starmie ex (2nd)" d="Ignition on the Evolution = {C}{C}{C} → Nebula Beam."/>
                 <CB c={COL.c3} t="COMBO 3 — Water → Mega Froslass ex (2nd)" d="Snorunt + Basic or Bubbly {W} + Salvatore → Resentful Refrain. Ignition can't pay {W}."/>
                 <CB c={COL.either} t="EITHER — Starmie or Froslass attacks T1 (2nd)" d="The same game succeeds at Combo 2 (Water or Ignition) or Combo 3 — not the sum, overlap counted once."/>
-                <CB c={COL.bad} t="DIAGNOSTIC: Meowth Stuck" d="All basics in opening are Meowth ex (1 or 2+). 'No rescue' = no way to bench any other basic this turn."/>
+                <CB c={COL.bad} t="DIAGNOSTIC: Forced Start Meowth" d="All basics in the opening hand are Meowth ex (1 or 2+), so Meowth starts Active. 'No rescue' = no other Basic in hand and no Nest Ball / Poffin / Ultra Ball / Poké Pad that can bench one this turn, so Meowth has nothing to switch or retreat to."/>
               </div>
               <div style={{marginTop:12,padding:"10px 12px",background:"#0d1117",borderRadius:8,border:"1px solid #21262d",maxWidth:500,width:"100%"}}>
                 <label style={S.l2}>KEY MECHANICS</label>
                 <p style={{fontSize:11,color:"#8b949e",margin:"4px 0 0",lineHeight:1.6}}>
-                  <strong style={{color:"#4fc3f7"}}>Moving Active:</strong> Switch, Scoop Up Cyclone, one Surfing Beach swap (Water → Water), plus one free retreat (Mew ex 0RC, Air Balloon, Latias ex).<br/>
+                  <strong style={{color:"#4fc3f7"}}>Moving Active:</strong> Switch, Scoop Up Cyclone, one Surfing Beach swap (Water → Water), plus one free retreat (Mew ex or Budew 0RC, Air Balloon, Latias ex).<br/>
                   <strong style={{color:"#29b6f6"}}>Water:</strong> Basic or Bubbly {"{W}"} in hand, or Energy Search → Basic {"{W}"} (can't fetch Bubbly).<br/>
                   <strong style={{color:"#f48fb1"}}>Mew ex:</strong> 0RC pivot. Memory Helix copying isn't a separate route — it never adds a T1 line Mew's free retreat doesn't already give.<br/>
                   <strong style={{color:"#ce93d8"}}>Resources:</strong> Each search card, Switch, Scoop and Balloon is spent once per plan.<br/>
@@ -1273,8 +1274,8 @@ export default function App() {
               <OutcomeFirst R={R} prev={savedRuns.find(r => r.outcomeFirst && r.id !== R.savedId)}/>
 
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:10}}>
-                <ST l="Meowth Stuck" v={`${pct(R.meowth_stuck,R.total)}%`} s={R.stuck_excused2 != null ? `still a success: ${pct(R.stuck_excused2,R.total)}% going 2nd · ${pct(R.stuck_excused1,R.total)}% going 1st` : `${R.meowth_stuck.toLocaleString()} games`} c={COL.bad} dg/>
-                <ST l="Stuck (No Rescue)" v={`${pct(R.meowth_no_rescue,R.total)}%`} s={`${R.meowth_no_rescue.toLocaleString()} no bench recovery`} c={COL.bad} dg/>
+                <ST l="Forced Start Meowth" v={`${pct(R.meowth_stuck,R.total)}%`} s={R.stuck_excused2 != null ? `still a success: ${pct(R.stuck_excused2,R.total)}% going 2nd · ${pct(R.stuck_excused1,R.total)}% going 1st` : `${R.meowth_stuck.toLocaleString()} games`} c={COL.bad} dg/>
+                <ST l="Stuck (No Rescue)" v={`${pct(R.meowth_no_rescue,R.total)}%`} s="Forced Meowth start with no other Basic in hand and no search card that can bench one on turn 1, so Meowth has nothing to switch or retreat to" c={COL.bad} dg/>
                 <ST l="Starmie Prized" v={`${pct(R.starmie_prized,R.total)}%`} s={`${R.starmie_prized.toLocaleString()}`} c="#7986cb" dg/>
                 <ST l="Froslass Prized" v={`${pct(R.froslass_prized,R.total)}%`} s={`${R.froslass_prized.toLocaleString()}`} c="#80deea" dg/>
                 <ST l="Avg Mulligans" v={(R.mulligans/R.total).toFixed(3)} s={`${R.mulligans.toLocaleString()} total`} c="#ffa726"/>
@@ -1337,7 +1338,7 @@ export default function App() {
                 <th style={{...S.th,minWidth:60,color:COL.c1}}>1st<br/><span style={S.thSub}>Mega atk</span></th>
                 <th style={{...S.th,minWidth:60,color:COL.c1}}>1st<br/><span style={S.thSub}>good</span></th>
                 <th style={{...S.th,minWidth:60,color:"#ff8a65"}}>Carm<br/><span style={S.thSub}>T1 / atk</span></th>
-                <th style={{...S.th,minWidth:60,color:COL.bad}}>MStuck</th>
+                <th style={{...S.th,minWidth:60,color:COL.bad}}>Forced<br/><span style={S.thSub}>Meowth</span></th>
                 <th style={{...S.th,minWidth:60,color:"#1D9E75"}}>M→Atk<br/><span style={S.thSub}>of M starts</span></th>
                 <th style={{...S.th,minWidth:50}}>Mull</th>
                 <th style={{...S.th,width:32}}></th>
@@ -1385,7 +1386,7 @@ export default function App() {
                 <DC label="C2a" a={savedRuns[0].c2a} b={savedRuns[1].c2a} higher/>
                 <DC label="C2b" a={savedRuns[0].c2b} b={savedRuns[1].c2b} higher/>
                 <DC label="C3" a={savedRuns[0].c3} b={savedRuns[1].c3} higher/>
-                <DC label="MStuck" a={savedRuns[0].meowthStuck} b={savedRuns[1].meowthStuck} higher={false}/>
+                <DC label="Forced Meowth" a={savedRuns[0].meowthStuck} b={savedRuns[1].meowthStuck} higher={false}/>
                 <DC label="M→Atk" a={savedRuns[0].meowthAttack} b={savedRuns[1].meowthAttack} higher/>
               </div>
               <div style={{fontSize:10,color:"#484f58",marginTop:6}}>"{savedRuns[0].name}" vs "{savedRuns[1].name}"</div>
