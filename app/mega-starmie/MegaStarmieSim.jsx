@@ -189,6 +189,7 @@ function emptyMethods() { const o = {}; METHODS.forEach(m => o[m] = 0); return o
 // Going-second outcome buckets — every game lands in exactly one. g = group:
 // "vn" attacks from a normal start · "vs" attacks after a forced Meowth ex start
 // "nn" no attack, normal start      · "ns" no attack, forced Meowth ex start
+// "bn" / "bs" no Mega attack, but Budew is Active at the end of turn 1 (backup: Itchy Pollen item lock)
 const OUTCOMES = [
   { k: "v_both",           g: "vn", label: "Either Mega can attack" },
   { k: "v_starmie",        g: "vn", label: "Only Starmie can attack" },
@@ -199,6 +200,8 @@ const OUTCOMES = [
   { k: "v_stuck_box",      g: "vs", label: "Meowth start → Secret Box got the way out" },
   { k: "v_stuck_both",     g: "vs", label: "Meowth start → needed Balloon + Scoop" },
   { k: "v_stuck_other",    g: "vs", label: "Meowth start → other escape (Switch / Latias)" },
+  { k: "b_budew",          g: "bn", label: "Backup: Budew Active turn 1" },
+  { k: "b_stuck_budew",    g: "bs", label: "Meowth start → Budew Active turn 1" },
   { k: "n_setup",          g: "nn", label: "Salvatore reachable, attacker can't be set up" },
   { k: "n_salvatore",      g: "nn", label: "No way to reach Salvatore" },
   { k: "n_energy",         g: "nn", label: "No usable energy" },
@@ -284,8 +287,9 @@ function makeSolver(h, d, openTypes, orders = [d], junkSpent = 0) {
   // attachment the attack needs, so it's not allowed.
   const planMemo = new Map();
   // pj = Pokégear / Call Bell cards free to discard on this line.
-  function planFeasible(path, reqs, swAvail = res.SW + res.SC, pj = pgcb) {
-    const key = `${path.join(">")}|${[...reqs].sort().join(",")}|${swAvail}|${pj}`;
+  // payOK = a retreat may be paid with the turn's attachment (only when nothing has to attack).
+  function planFeasible(path, reqs, swAvail = res.SW + res.SC, pj = pgcb, payOK = false) {
+    const key = `${path.join(">")}|${[...reqs].sort().join(",")}|${swAvail}|${pj}|${payOK}`;
     if (planMemo.has(key)) return planMemo.get(key);
     const n = path.length - 1;
     const rec = (i, sw, beach, retreated, ab, latias) => {
@@ -301,6 +305,7 @@ function makeSolver(h, d, openTypes, orders = [d], junkSpent = 0) {
         if ((ZERO_RETREAT.has(from) || latias) && rec(i + 1, sw, beach, true, ab, latias)) return true;
         if (ab < res.AB && rec(i + 1, sw, beach, true, ab + 1, latias)) return true;  // Air Balloon
         if (!latias && rec(i + 1, sw, beach, true, ab, true)) return true;            // Latias ex in play
+        if (payOK && rec(i + 1, sw, beach, true, ab, latias)) return true;            // paid with the attachment
       }
       return false;
     };
@@ -362,7 +367,14 @@ function makeSolver(h, d, openTypes, orders = [d], junkSpent = 0) {
     return null;
   }
 
-  return { solve, canFetch };
+  // Backup going second: can `t` be the Active Pokémon at the end of turn 1? (Start it, or move to it.)
+  // No attack is needed, so the turn's attachment may pay a retreat.
+  function canBeActive(t, payOK) {
+    if (!has(d, t) && !has(h, t)) return false;
+    return openTypes.some(A => A === t || (() => { const p = mkPlan([A, t]); return planFeasible(p.path, p.reqs, res.SW + res.SC, pgcb, payOK); })());
+  }
+
+  return { solve, canFetch, canBeActive };
 }
 
 // ─────────────────────────────────────────────────
@@ -861,6 +873,8 @@ function simulate(deckCards, iterations, carmineMode = "smart") {
       else cat = (has(h, "secret_box") && has(d, "salvatore")) ||
         targets.some(t => makeSolver(h, d, [t], orders).solve("salvatore", t, true)) ? "n_setup" : "n_salvatore";
     }
+    // Budew backup: no Mega attacks, but Budew can be Active at the end of our first turn (item lock).
+    if (!viable && solver.canBeActive("budew", anyEnergy(h, d))) cat = stuck ? "b_stuck_budew" : "b_budew";
     R.outcome[cat]++;
 
     // ── COMBO 1 (going first): Carmine on turn 1 if it can be reached, then the turn-2 board ──
@@ -980,10 +994,11 @@ function overallOf(R, p2) {
 const COL = { overall: "#e6edf3", c1: "#4fc3f7", c2a: "#66bb6a", c2b: "#ff9800", c3: "#4dd0e1", either: "#ffd54f", bad: "#ef5350" };
 // Outcome donut colors: one ramp per group, darkest = most common / most important
 //   blue = attacks from a normal start · teal = attacks after a Meowth start
-//   gray = no attack, normal start      · coral = no attack, Meowth start
+//   gray = no attack, normal start      · coral = no attack, Meowth start · green = Budew backup
 const OUT_COL = {
   v_both: "#185FA5", v_starmie: "#378ADD", v_froslass: "#85B7EB",
   v_stuck_balloon: "#0F6E56", v_stuck_scoop: "#1D9E75", v_stuck_either: "#5DCAA5", v_stuck_box: "#04342C", v_stuck_both: "#9FE1CB", v_stuck_other: "#085041",
+  b_budew: "#7CB342", b_stuck_budew: "#AED581",
   n_setup: "#5F5E5A", n_salvatore: "#888780", n_energy: "#B4B2A9", n_prized: "#D3D1C7",
   n_stuck_blocked: "#993C1D", n_stuck_noescape: "#D85A30", n_stuck_norescue: "#F0997B",
 };
@@ -1275,7 +1290,7 @@ export default function App() {
 
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:10}}>
                 <ST l="Forced Start Meowth" v={`${pct(R.meowth_stuck,R.total)}%`} s={R.stuck_excused2 != null ? `still a success: ${pct(R.stuck_excused2,R.total)}% going 2nd · ${pct(R.stuck_excused1,R.total)}% going 1st` : `${R.meowth_stuck.toLocaleString()} games`} c={COL.bad} dg/>
-                <ST l="Stuck (No Rescue)" v={`${pct(R.meowth_no_rescue,R.total)}%`} s="Forced Meowth start with no other Basic in hand and no search card that can bench one on turn 1, so Meowth has nothing to switch or retreat to" c={COL.bad} dg/>
+                <ST l="Stuck (No Rescue)" v={`${pct(R.meowth_no_rescue,R.total)}%`} s="Forced Meowth start with no other Basic in hand and no search card that can bench one on turn 1. With nothing on the Bench, Switch, Air Balloon, Scoop Up, Latias or a retreat can't get Meowth out" c={COL.bad} dg/>
                 <ST l="Starmie Prized" v={`${pct(R.starmie_prized,R.total)}%`} s={`${R.starmie_prized.toLocaleString()}`} c="#7986cb" dg/>
                 <ST l="Froslass Prized" v={`${pct(R.froslass_prized,R.total)}%`} s={`${R.froslass_prized.toLocaleString()}`} c="#80deea" dg/>
                 <ST l="Avg Mulligans" v={(R.mulligans/R.total).toFixed(3)} s={`${R.mulligans.toLocaleString()} total`} c="#ffa726"/>
@@ -1466,12 +1481,13 @@ function OutLegend({ groups, fmt }) {
 function OutcomeBreakdown({ R, prev }) {
   const N = R.total;
   const P = prev?.outcome || null;
-  const items = OUTCOMES.map(o => ({ ...o, n: R.outcome?.[o.k] || 0, color: OUT_COL[o.k] }));
+  const items = OUTCOMES.map(o => ({ ...o, n: R.outcome?.[o.k] || 0, color: OUT_COL[o.k], goodUp: o.g[0] !== "n" }));
   const sumOf = (xs) => xs.reduce((s, x) => s + x.n, 0);
   const sumPrev = (pred) => P ? OUTCOMES.filter(pred).reduce((s, o) => s + (P[o.k] || 0), 0) : null;
   const vAll = sumOf(items.filter(x => x.g[0] === "v"));
+  const bAll = sumOf(items.filter(x => x.g[0] === "b"));
   const stuck = items.filter(x => x.g[1] === "s");
-  const MS = sumOf(stuck), sv = sumOf(stuck.filter(x => x.g[0] === "v"));
+  const MS = sumOf(stuck), sv = sumOf(stuck.filter(x => x.g[0] === "v")), sb = sumOf(stuck.filter(x => x.g[0] === "b"));
   const pAll = (n) => `${(100 * n / N).toFixed(2)}%`;
   const pS = (n) => MS ? `${(100 * n / MS).toFixed(1)}%` : "—";
 
@@ -1500,14 +1516,16 @@ function OutcomeBreakdown({ R, prev }) {
             rings={[
               { r0: 62, r1: 84, total: N, items: [
                 { k: "att", label: "Attacks on turn 2", n: vAll, color: "#0C447C" },
-                { k: "no", label: "No attack", n: N - vAll, color: "#444441" } ] },
+                { k: "bud", label: "Backup: Budew Active", n: bAll, color: "#7CB342" },
+                { k: "no", label: "No attack", n: N - vAll - bAll, color: "#444441" } ] },
               { r0: 90, r1: 140, total: N, items },
             ]}
             center={pAll(vAll)} sub="attack turn 2" fmt={(n) => pAll(n)}
             delta={dV == null ? null : { d: dV, goodUp: true }}/>
           <OutLegend fmt={pAll} groups={[
             { title: `Attacks on turn 2 · ${pAll(vAll)}`, d: dV, goodUp: true, items: items.filter(x => x.g[0] === "v") },
-            { title: `No attack · ${pAll(N - vAll)}`, d: dV == null ? null : -dV, goodUp: false, items: items.filter(x => x.g[0] === "n") },
+            ...(bAll > 0 ? [{ title: `Backup: Budew Active · ${pAll(bAll)}`, d: null, goodUp: true, items: items.filter(x => x.g[0] === "b") }] : []),
+            { title: `No attack · ${pAll(N - vAll - bAll)}`, d: null, goodUp: false, items: items.filter(x => x.g[0] === "n") },
           ]}/>
         </div>
         <div>
@@ -1522,7 +1540,8 @@ function OutcomeBreakdown({ R, prev }) {
               delta={dSV == null ? null : { d: dSV, goodUp: true }}/>
             <OutLegend fmt={pS} groups={[
               { title: `Still attack · ${pS(sv)}`, d: dSV, goodUp: true, items: stuckRel.filter(x => x.g[0] === "v") },
-              { title: `No attack · ${pS(MS - sv)}`, d: dSV == null ? null : -dSV, goodUp: false, items: stuckRel.filter(x => x.g[0] === "n") },
+              ...(sb > 0 ? [{ title: `Backup: Budew Active · ${pS(sb)}`, d: null, goodUp: true, items: stuckRel.filter(x => x.g[0] === "b") }] : []),
+              { title: `No attack · ${pS(MS - sv - sb)}`, d: null, goodUp: false, items: stuckRel.filter(x => x.g[0] === "n") },
             ]}/>
           </>) : <div style={{fontSize:11,color:"#484f58",padding:"30px 0",textAlign:"center"}}>No forced Meowth ex starts in this run</div>}
         </div>
