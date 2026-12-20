@@ -1,0 +1,258 @@
+@import "./draft-palette.css";
+
+.cs-room .cs-content > .min-h-screen {
+  background: var(--cs-ground);
+  min-height: calc(100svh - 74px);
+}
+.cs-room .cs-content h1 {
+  font: 500 clamp(28px, 3vw, 42px)/1.1 var(--cs-display);
+  letter-spacing: -.045em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.cs-room .cs-content :is(h2,h3) {
+  font-weight: 550;
+  letter-spacing: -.025em;
+}
+.cs-room .cs-content :is(.text-xs, .text-sm).uppercase {
+  letter-spacing: .08em;
+}
+.cs-room .cs-active-draft > header { padding: 10px clamp(12px, 2vw, 24px); }
+.cs-room .cs-content .sticky {
+  border-color: var(--cs-line);
+  background: color-mix(in srgb, var(--cs-ground) 96%, transparent);
+}
+.cs-room .cs-content :is(.rounded-lg,.rounded-xl,.rounded-2xl,.rounded-3xl) {
+  border-radius: 5px;
+}
+.cs-room .cs-content :is(a, button).underline { text-underline-offset: 4px; }
+.cs-room .cs-content .cs-ballot h1 {
+  margin-top: 12px;
+  font-size: clamp(33px, 4.1vw, 51px);
+}
+.cs-ballot nav {
+  color: var(--cs-accent);
+  font-weight: 650;
+  padding-bottom: 15px;
+  margin-bottom: 23px;
+  border-bottom: 1px solid var(--cs-line);
+}
+.cs-ballot > p { font-size: 15px; line-height: 1.45; }
+.cs-room #final-boards article {
+  background: var(--cs-paper);
+  box-shadow: var(--cs-shadow);
+}
+.cs-room #final-boards article:has(button[aria-pressed="false"]):hover {
+  border-color: var(--cs-accent);
+}
+.cs-room #final-boards article:has(.pointer-events-none.absolute) {
+  box-shadow: 0 0 0 2px var(--cs-accent);
+  border-color: var(--cs-paper);
+}
+.cs-room #final-boards article > .pointer-events-none.absolute {
+  background: var(--cs-stub);
+  color: var(--cs-sun);
+  box-shadow: none;
+  padding-block: 7px;
+}
+.cs-room #final-boards h2 { font-size: 23px; }
+.cs-room #draft-recap h2 { font-size: clamp(25px, 3vw, 34px); }
+.cs-room #draft-recap h3 { font-size: 22px; }
+.cs-room .pool-warning {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid var(--cs-gold);
+  border-radius: 5px;
+  background: var(--cs-tint);
+  color: var(--cs-type);
+}
+.cs-room .pool-warning button {
+  margin-left: .75rem;
+  text-decoration: underline;
+  min-height: 44px;
+}
+/* Names over artwork always need light ink, even on the daytime layout. */
+.cs-room .absolute:is([class~="bg-black/75"], [class~="bg-black/80"], [class~="from-black/90"]) {
+  color: var(--cs-ivory);
+}
+.cs-room :is(input, textarea)::placeholder { color: var(--cs-sub); }
+@media (max-width: 500px) {
+  .cs-ballot nav { font-size: 13px; }
+  .cs-ballot > p { font-size: 14px; }
+}
+
+/* In the waiting room the invitation is a ticket, just like the room-code form. */
+.cs-room .cs-waiting {
+  background: var(--cs-paper);
+  border: 1px solid var(--cs-line);
+  border-radius: 5px;
+  padding: clamp(12px, 2.4vw, 30px);
+  margin-block: 12px;
+  box-shadow: var(--cs-shadow);
+  min-width: 0;
+}
+.cs-room .cs-waiting h1 { margin-bottom: 8px; }
+.cs-waiting > h1 + div { font-size: 14px; margin-bottom: 20px; }
+.cs-waiting :is(.text-xs,[class~="text-[11px]"]) { font-size: 13px; line-height: 1.4; }
+.cs-waiting .uppercase { font-weight: 650; letter-spacing: .06em; }
+.cs-waiting .rounded-full { white-space: nowrap; }
+.cs-waiting button { min-height: 38px; }
+.cs-waiting button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--cs-accent);
+  border-color: var(--cs-accent);
+  background: var(--cs-tint);
+  color: var(--cs-accent);
+}
+.cs-invite {
+  padding: clamp(16px, 2.25vw, 25px);
+  border-radius: 4px;
+  background: var(--cs-stub);
+  color: var(--cs-ivory);
+}
+.cs-invite h2 { font-size: 24px; }
+.cs-invite-code {
+  color: var(--cs-sun);
+  font: 600 15px var(--cs-mono);
+}
+.cs-invite p.truncate {
+  color: #e7d3dd;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.cs-room .cs-invite button {
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 650;
+  padding: 8px 14px;
+  border: 1px solid #ffefd5aa;
+  border-radius: 4px;
+}
+.cs-room .cs-invite .cs-invite-copy { color: #302138; border-color: transparent; background: var(--cs-sun); }
+.cs-room .cs-invite button:enabled:hover { background: var(--cs-ivory); color: #302138; }
+.cs-invite-notice:not(:empty) { margin-top: 10px; font-size: 14px; color: var(--cs-sun); }
+.cs-room .cs-room-cta, .cs-room .cs-start-draft:enabled {
+  background: var(--cs-action);
+  color: var(--cs-on);
+  border-color: transparent;
+  border-radius: 4px;
+  min-height: 44px;
+  padding: 10px 17px;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+}
+.cs-room :is(.cs-room-cta,.cs-start-draft:enabled):hover {
+  background: var(--cs-type);
+  color: var(--cs-ground);
+}
+.cs-room .cs-completed > header { padding-top: 14px; }
+.cs-room .cs-completed h1 { margin-bottom: 10px; }
+.cs-completed > header button { min-height: 44px; }
+.cs-final-board { box-shadow: var(--cs-shadow); min-width: 0; }
+.cs-final-board > div > div:first-child > div:first-child {
+  font: 550 22px var(--cs-display);
+  overflow-wrap: anywhere;
+  letter-spacing: -.025em;
+}
+.cs-final-slot {
+  display: grid;
+  place-items: center;
+  min-height: 38px;
+  padding-inline: 5px;
+  overflow-wrap: anywhere;
+  background: var(--cs-recess);
+  background: color-mix(in srgb, currentColor 9%, var(--cs-paper));
+}
+@media (min-width: 768px) {
+  .cs-invite > div > div + div { padding-left: 24px; border-left: 1px dashed #fff3db80; }
+}
+@media (max-width: 520px) {
+  .cs-room .cs-waiting { margin-block: 0; }
+  .cs-invite > div > div + div { border-top: 1px dashed #fff3db80; padding-top: 14px; }
+  .cs-invite button { flex-grow: 1; }
+  .cs-room .cs-waiting button { min-height: 44px; }
+  .cs-room .cs-waiting .rounded-full { white-space: normal; text-align: center; }
+  .cs-final-board, .cs-final-board > div { padding: 10px; }
+}
+
+/* Keep the board and its pool in the same row, including when more results are available. */
+.cs-game-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  max-width: 1660px;
+  margin-inline: auto;
+  padding: clamp(12px, 1.7vw, 24px);
+}
+.cs-active-draft .cs-game-grid > * { min-width: 0; }
+.cs-game-grid [role="progressbar"] > div { background: var(--cs-action); }
+.cs-active-draft .cs-slot { background: var(--cs-ground); overflow-wrap: anywhere; }
+.cs-active-draft .cs-game-clock { min-width: 0; max-width: 100%; }
+.cs-game-clock > div {
+  padding: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  background: var(--cs-paper);
+  box-shadow: 0 0 0 2px var(--tw-ring-color, var(--cs-accent));
+}
+.cs-game-clock > div > div { row-gap: 4px; }
+.cs-game-clock > button { height: 42px; width: 42px; flex-shrink: 0; }
+.cs-room .cs-active-draft :is([class~="text-[10px]"],[class~="text-[11px]"]) { font-size: 12px; }
+.cs-room .cs-active-draft :is(.cs-game-clock, .cs-game-grid > section, .cs-pool) .uppercase { letter-spacing: .055em; }
+.cs-game-grid > aside > div > div:first-child > span:first-child {
+  font: 550 21px var(--cs-display);
+  letter-spacing: -.025em;
+}
+.cs-room .cs-pool-filters { box-shadow: var(--cs-shadow); }
+.cs-room .cs-pool-filters :is(input,select,button) { min-height: 36px; }
+.cs-room .cs-pool-filters .bg-gradient-to-r {
+  background: var(--cs-tint);
+  border: 1px solid var(--cs-line);
+  color: var(--cs-accent);
+  box-shadow: none;
+}
+.cs-room .cs-pool-filters .bg-gradient-to-r:hover { border-color: var(--cs-accent); }
+.cs-room .cs-confirm-draft {
+  background: var(--cs-action);
+  border-color: var(--cs-action);
+  color: var(--cs-on);
+}
+.cs-room .cs-confirm-draft:hover { background: var(--cs-type); color: var(--cs-ground); }
+@media (min-width: 761px) and (min-height: 571px) {
+  .cs-active-draft > header > .cs-turn-head + div { margin-block: 8px; }
+}
+@media (min-width: 1024px) {
+  .cs-game-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+  .cs-pool-filters { position: sticky; top: 0; z-index: 20; }
+}
+@media (min-width: 1024px) and (max-width: 1130px) {
+  .cs-pool > section > .grid { grid-template-columns: minmax(0, 1fr); }
+}
+/* Keep just the clock pinned on phones, so the controls do not cover the board. */
+@media (max-width: 760px), (max-height: 570px) {
+  .cs-room .cs-active-draft > header, .cs-room .cs-turn-head { display: contents; }
+  .cs-room .cs-active-draft .cs-game-clock {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: var(--cs-ground);
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--cs-line);
+  }
+  .cs-game-clock + section { min-width: 0; margin: 10px 14px; }
+  .cs-active-draft > header > .cs-turn-head + div { padding: 0 14px 10px; gap: 8px; }
+  .cs-active-draft > header > .cs-turn-head + div > div { justify-content: start; }
+  .cs-active-draft .cs-game-clock > div { padding: 9px; }
+  .cs-active-draft .cs-game-clock .text-lg { font-size: 16px; }
+  .cs-active-draft .cs-game-grid > aside { max-height: 53svh; overflow-y: auto; }
+  .cs-game-grid > aside .grid:has(> .cs-slot) { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .cs-game-grid .cs-slot { aspect-ratio: 1; }
+  .cs-active-draft .cs-game-grid > aside .cs-slot > div { font-size: 11px; }
+  .cs-room .cs-pool-filters > .flex { gap: 12px; }
+  .cs-room .cs-pool-filters > .flex > .flex-col { min-width: 0; max-width: none; flex: 1 1 120px; }
+  .cs-room .cs-pool-filters :is(input, select, button) { width: 100%; min-height: 44px; }
+  .cs-room .cs-pool-filters .flex-col > .flex { flex-wrap: wrap; }
+}
+@media (min-width: 520px) and (max-width: 760px) {
+  .cs-game-grid > aside .grid:has(> .cs-slot) { grid-template-columns: repeat(5, minmax(0,1fr)); }
+}

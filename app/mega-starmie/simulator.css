@@ -1,0 +1,34 @@
+@keyframes combo-spin { to { transform: rotate(360deg); } }
+@keyframes combo-flash { from { background: var(--cs-tint); } to { background: transparent; } }
+
+.combo-sim {
+  color: var(--cs-type);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.combo-sim .sim-grid {
+  display: grid;
+  grid-template-columns: minmax(365px, 35%) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.combo-sim .sim-grid > div { box-shadow: var(--cs-shadow); }
+.sim-star { color: var(--cs-accent); font-size: 28px; line-height: 1; }
+.combo-sim :is(button,input) { min-height: 40px; }
+.combo-sim button { font-weight: 650; }
+.combo-sim button:disabled { opacity: .65; cursor: default !important; }
+.combo-sim button:enabled:hover { box-shadow: 0 0 0 2px var(--cs-accent); }
+.combo-sim .combo-setting > div, .combo-sim .combo-setting input { flex-shrink: 0; }
+.combo-sim input::placeholder { color: var(--cs-sub); }
+.combo-sim #combo-deck { margin-bottom: 6px; }
+.combo-sim table { font-variant-numeric: tabular-nums; }
+@media (max-width: 880px) {
+  .combo-sim .sim-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 500px) {
+  .combo-sim .sim-grid > div { padding: 14px !important; }
+  .combo-sim .combo-setting { flex-direction: column; align-items: flex-start !important; }
+  .combo-sim .combo-setting button { min-width: 90px; }
+  .combo-sim textarea { height: 210px !important; font-size: 16px !important; }
+  .combo-sim button { min-height: 44px; }
+}

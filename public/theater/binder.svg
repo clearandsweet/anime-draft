@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 164">
+  <defs>
+    <path id="spark" d="M0-12Q1-1 8 0Q1 1 0 12Q-1 1-8 0Q-1-1 0-12Z" fill="#fff2bf"/>
+    <path id="star" d="M0-23 6-7 22-7 9 4 14 21 0 11-14 21-9 4-22-7-6-7Z" fill="#ffe39e"/>
+  </defs>
+  <path d="M11 41Q64 27 100 45Q135 27 189 41V151L109 159H91L11 151Z" stroke="#401a38" stroke-width="4" fill="#b1323b"/>
+  <path d="M18 34Q67 24 100 42Q137 24 182 34V143Q137 135 100 152Q64 135 18 143Z" fill="#ffd17e" stroke="#4d2138" stroke-width="3"/>
+  <path d="M98 42V150" stroke="#b16548" stroke-width="6"/>
+  <path d="M20 37Q66 27 95 44V78L20 125ZM105 44Q148 28 180 37V61L105 117Z" fill="#ffe8a9"/>
+  <path d="M90 67Q99 59 109 67M90 94Q99 86 109 94M90 123Q99 115 109 123" stroke="#482240" stroke-width="5" fill="none"/>
+  <g transform="translate(27 43) skewY(4)">
+    <rect width="58" height="43" rx="3" fill="#b7343d"/>
+    <rect x="5" y="4" width="48" height="35" rx="2" fill="none" stroke="#f8c072" stroke-width="1.4"/>
+    <use href="#star" transform="translate(29 21) scale(.53)"/>
+  </g>
+  <g transform="translate(27 93) skewY(4)">
+    <rect width="58" height="43" rx="3" fill="#3e385c"/>
+    <rect x="5" y="4" width="48" height="35" rx="2" fill="none" stroke="#f8c072" stroke-width="1.4"/>
+    <use href="#spark" transform="translate(29 21) scale(.97)"/>
+  </g>
+  <g transform="translate(115 43) skewY(-4)">
+    <rect width="58" height="43" rx="3" fill="#267970"/>
+    <rect x="5" y="4" width="48" height="35" rx="2" fill="none" stroke="#f8c072" stroke-width="1.4"/>
+    <use href="#spark" transform="translate(29 21) scale(.97)"/>
+  </g>
+  <g transform="translate(115 93) skewY(-4)">
+    <rect width="58" height="43" rx="3" fill="#d54d39"/>
+    <rect x="5" y="4" width="48" height="35" rx="2" fill="none" stroke="#f8c072" stroke-width="1.4"/>
+    <use href="#star" transform="translate(29 21) scale(.53)"/>
+  </g>
+  <use href="#spark" transform="translate(181 32) scale(1.5)"/>
+</svg>

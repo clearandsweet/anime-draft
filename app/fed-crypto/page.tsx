@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import PageHeading from "../components/screening/PageHeading";
 import { useEffect, useMemo, useState } from "react";
 import type { AnalysisResponse, LiveResponse } from "../api/fed-crypto/data";
 import type { Reg } from "../lib/fedCrypto/analysis";
@@ -179,22 +180,21 @@ export default function FedCryptoPage() {
 
   return (
     <main className="fx-page">
-      <nav className="fx-nav">
-        <Link href="/explore">← Clear &amp; Sweet</Link>
+      <PageHeading
+        className="fx-hero"
+        poster="ledger"
+        kicker="Market notebook · FOMC × crypto"
+        title={<>Does crypto trade the Fed, or <i>what people think the Fed will do?</i></>}
+      >
+        <p className="cs-intro">
+          Live Fed-decision odds from Kalshi and Polymarket beside Bitcoin, Cardano and Midnight, and a running analysis of how, and how
+          fast, one moves the other. Odds and prices refresh every 30 seconds. The statistics rebuild from the latest data every few hours.
+        </p>
         <span className="fx-status">
           <span className={liveError ? "fx-dot off" : "fx-dot"} aria-hidden />
           {liveError ? liveError : live ? `Live · odds and prices ${ago(live.at, now)}` : "Connecting…"}
         </span>
-      </nav>
-
-      <header className="fx-hero">
-        <p className="fx-kicker">Market notebook · FOMC × crypto</p>
-        <h1>Does crypto trade the Fed, or what people think the Fed will do?</h1>
-        <p className="fx-lede">
-          Live Fed-decision odds from Kalshi and Polymarket beside Bitcoin, Cardano and Midnight, and a running analysis of how, and how
-          fast, one moves the other. Odds and prices refresh every 30 seconds; the statistics rebuild from the latest data every few hours.
-        </p>
-      </header>
+      </PageHeading>
 
       <section className="fx-live" aria-label="Live">
         <div className="fx-tile wide">

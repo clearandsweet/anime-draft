@@ -2,11 +2,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { sectionMetadata } from "./components/screening/metadata";
-import "@fontsource/atkinson-hyperlegible/latin-400.css";
-import "@fontsource/atkinson-hyperlegible/latin-700.css";
-import "@fontsource-variable/newsreader/standard.css";
 import "./globals.css";
-import "./refresh.css";
 
 const description = "Anime video essays, projects, drafts, and quizzes by Kai Andersen.";
 

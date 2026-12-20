@@ -273,7 +273,7 @@ export function DraftStartReviewDialog({
             ref={confirmButtonRef}
             type="button"
             onClick={onConfirm}
-            className={`rounded-lg border px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-neutral-950 ${styles.button}`}
+            className={`cs-confirm-draft rounded-lg border px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-neutral-950 ${styles.button}`}
           >
             Confirm &amp; Start Draft
           </button>

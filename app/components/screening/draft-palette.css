@@ -1,0 +1,79 @@
+/* Both room browsers and both draft engines use the same Tailwind scales. */
+:where(.club-draft-page, .cs-room .cs-content) {
+  --font-sans: var(--cs-body);
+  --font-mono: var(--cs-mono);
+  --color-neutral-950: var(--cs-ground);
+  --color-neutral-900: var(--cs-paper);
+  --color-neutral-800: var(--cs-recess);
+  --color-neutral-700: var(--cs-line);
+  --color-neutral-600: var(--cs-sub);
+  --color-neutral-500: var(--cs-sub);
+  --color-neutral-400: var(--cs-sub);
+  --color-neutral-300: var(--cs-sub);
+  --color-neutral-200: var(--cs-type);
+  --color-neutral-100: var(--cs-type);
+  --color-white: var(--cs-type);
+  --color-black: #190f21;
+  --radius-lg: 4px;
+  --radius-xl: 5px;
+  --radius-2xl: 6px;
+  --radius-3xl: 6px;
+  --color-fuchsia-100: var(--cs-purple);
+  --color-fuchsia-200: var(--cs-purple);
+  --color-fuchsia-300: var(--cs-purple);
+  --color-red-100: var(--cs-coral);
+  --color-red-200: var(--cs-coral);
+  --color-red-300: var(--cs-coral);
+  --color-red-400: var(--cs-coral);
+  --color-amber-50: var(--cs-gold);
+  --color-amber-100: var(--cs-gold);
+  --color-amber-200: var(--cs-gold);
+  --color-amber-300: var(--cs-gold);
+  --color-amber-400: var(--cs-gold);
+  --color-emerald-100: var(--cs-green);
+  --color-emerald-200: var(--cs-green);
+  --color-emerald-300: var(--cs-green);
+  --color-cyan-100: var(--cs-blue);
+  --color-cyan-200: var(--cs-blue);
+  --color-cyan-300: var(--cs-blue);
+  --color-sky-100: var(--cs-blue);
+  --color-sky-300: var(--cs-blue);
+  --color-violet-100: var(--cs-purple);
+  --color-violet-200: var(--cs-purple);
+  --color-rose-100: var(--cs-pink);
+  --color-rose-200: var(--cs-pink);
+  --color-rose-300: var(--cs-pink);
+  --color-indigo-400: light-dark(#4f499e, #bbb8ff);
+  --color-fuchsia-400: light-dark(#81388c, #efabf4);
+  --color-lime-400: light-dark(#4e680e, #c8e886);
+  --color-cyan-400: light-dark(#13616c, #80dbe7);
+  --color-sky-400: var(--cs-blue);
+  --color-emerald-400: var(--cs-green);
+  --color-rose-400: var(--cs-pink);
+  --color-amber-950: var(--cs-recess);
+  --color-emerald-950: var(--cs-recess);
+  --color-fuchsia-950: var(--cs-tint);
+  --color-cyan-950: var(--cs-recess);
+  --color-rose-950: var(--cs-tint);
+  --color-red-950: var(--cs-tint);
+  font-family: var(--cs-body);
+}
+:where(.club-draft-page, .cs-room) .border-neutral-800 { border-color: var(--cs-line); }
+:where(.club-draft-page, .cs-room) :is(input, select, textarea).border-neutral-700 { border-color: var(--cs-control); }
+:where(.club-draft-page, .cs-room) :is(a,button):is(.bg-emerald-300,.bg-emerald-400,.bg-cyan-300,.bg-cyan-400,.bg-fuchsia-600,.bg-red-600,.bg-rose-500,.from-emerald-600,.from-red-600) {
+  color: var(--cs-on);
+  background: var(--cs-action);
+  box-shadow: none;
+}
+:where(.club-draft-page, .cs-room) :is(a,button):is(.bg-emerald-300,.bg-emerald-400,.bg-cyan-300,.bg-cyan-400,.bg-fuchsia-600,.bg-red-600,.bg-rose-500,.from-emerald-600,.from-red-600):not(:disabled):hover {
+  color: var(--cs-ground);
+  background: var(--cs-type);
+}
+:where(.club-draft-page, .cs-room) button:disabled:is(.bg-emerald-300,.bg-emerald-400,.bg-cyan-300,.bg-cyan-400,.bg-fuchsia-600,.bg-red-600,.bg-rose-500) {
+  color: var(--cs-sub);
+  background: var(--cs-recess);
+}
+:where(.club-draft-page, .cs-room) .uppercase { font-family: var(--cs-mono); }
+@media (max-width: 700px) {
+  :where(.club-draft-page, .cs-room) :is(input[type="text"], input[type="search"], input:not([type]), select, textarea) { font-size: 16px; }
+}

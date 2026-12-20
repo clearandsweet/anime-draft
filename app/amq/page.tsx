@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import PageHeading from "../components/screening/PageHeading";
 import { matchesOpening, shuffleOpenings, trackFromFilename, type Opening } from "../lib/openingQuiz";
 import { useReversedAudio } from "./useReversedAudio";
 import { openings } from "./openings";
@@ -125,15 +125,13 @@ export default function AMQPage() {
   return (
     <main className={styles.page}>
       <div className={styles.inner}>
-        <nav>
-          <Link href="/play">← Clear &amp; Sweet</Link>
-          <span>Music quiz</span>
-        </nav>
-        <header>
-          <p className={styles.kicker}>Round {score.played + Number(!revealed)} · {local ? "Your music" : "Anime openings"}</p>
-          <h1>Opening in reverse</h1>
-          <p>Listen backwards. Name the anime in English or Japanese.</p>
-        </header>
+        <PageHeading
+          poster="record"
+          kicker={<>Music Quiz · Round&nbsp;{score.played + Number(!revealed)} · {local ? "Your music" : "Anime openings"}</>}
+          title={<>Opening in <i>reverse</i></>}
+        >
+          <p className="cs-intro">Listen backwards. Name the anime in English or Japanese.</p>
+        </PageHeading>
 
         <section className={styles.player} aria-label="Opening player">
           <div className={styles.counters}>

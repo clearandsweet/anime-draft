@@ -1,3 +1,5 @@
+import SiteFrame from "../components/screening/SiteFrame";
+import "./ranking.css";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -6,8 +8,7 @@ export const metadata: Metadata = {
     "Blind-rank anime and characters one reveal at a time, solo or with a shared multiplayer room.",
   openGraph: {
     title: "Blind Ranking | Clear & Sweet",
-    description:
-      "Rank now. Regret later. Blind-rank anime and characters one reveal at a time.",
+    description: "Rank now. Regret later. Blind-rank anime and characters one reveal at a time.",
     images: [
       {
         url: "/blind-ranking-og.png",
@@ -20,16 +21,15 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "Blind Ranking | Clear & Sweet",
-    description:
-      "Rank now. Regret later. Blind-rank anime and characters one reveal at a time.",
+    description: "Rank now. Regret later. Blind-rank anime and characters one reveal at a time.",
     images: ["/blind-ranking-og.png"],
   },
 };
 
-export default function BlindRankingLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  return children;
+export default function BlindRankingLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <SiteFrame active="Play" mode="tool">
+      {children}
+    </SiteFrame>
+  );
 }

@@ -1,15 +1,9 @@
 "use client";
 
-import Link from "next/link";
+import PageHeading from "../components/screening/PageHeading";
 import { FormEvent, useEffect, useState } from "react";
-import {
-  DraftPresetPicker,
-  type DraftPreset,
-} from "../components/DraftPresetPicker";
-import {
-  DraftRoomBrowser,
-  type LobbyMeta,
-} from "../components/DraftRoomBrowser";
+import { DraftPresetPicker, type DraftPreset } from "../components/DraftPresetPicker";
+import { DraftRoomBrowser, type LobbyMeta } from "../components/DraftRoomBrowser";
 import {
   forgetLobbyManagementKey,
   getLobbyManagementKey,
@@ -30,9 +24,7 @@ export default function DraftLobbyPage() {
   const [lastCreatedId, setLastCreatedId] = useState<string | null>(null);
   const [rematchOf, setRematchOf] = useState<string | null>(null);
   const [ownedLobbyIds, setOwnedLobbyIds] = useState<Set<string>>(new Set());
-  const [rememberedLobbyIds, setRememberedLobbyIds] = useState<Set<string>>(
-    new Set()
-  );
+  const [rememberedLobbyIds, setRememberedLobbyIds] = useState<Set<string>>(new Set());
 
   async function refreshLobbies() {
     try {
@@ -46,7 +38,7 @@ export default function DraftLobbyPage() {
       const nextLobbies: LobbyMeta[] = Array.isArray(data.lobbies) ? data.lobbies : [];
       setAllowPasswordDelete(Boolean(data.allowPasswordDelete));
       setLobbies(nextLobbies);
-      const lobbyIds = nextLobbies.filter(room => !room.archiveTitle).map(room => room.id);
+      const lobbyIds = nextLobbies.filter((room) => !room.archiveTitle).map((room) => room.id);
       setOwnedLobbyIds(findOwnedLobbyIds(lobbyIds));
       setRememberedLobbyIds(findRememberedLobbyIds(lobbyIds));
     } catch {
@@ -59,11 +51,7 @@ export default function DraftLobbyPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const requestedPreset = params.get("preset");
-    if (
-      requestedPreset === "classic" ||
-      requestedPreset === "blitz" ||
-      requestedPreset === "chaos"
-    ) {
+    if (requestedPreset === "classic" || requestedPreset === "blitz" || requestedPreset === "chaos") {
       setPreset(requestedPreset);
     }
     const requestedRematch = params.get("rematchOf");
@@ -98,7 +86,7 @@ export default function DraftLobbyPage() {
         rememberLobbyManagementKey(id, data.manageKey);
       if (!ownershipSaved) {
         alert(
-          "The room was created, but this browser blocked its ownership record. The room will remain protected from deletion."
+          "The room was created, but this browser blocked its ownership record. The room will remain protected from deletion.",
         );
       }
       setLastCreatedId(id);
@@ -127,9 +115,7 @@ export default function DraftLobbyPage() {
   async function handleDelete(id: string) {
     const ownedManageKey = getLobbyManagementKey(id);
     const manageKey =
-      ownedManageKey ||
-      window.prompt(`Enter the deletion password for lobby #${id}:`)?.trim() ||
-      "";
+      ownedManageKey || window.prompt(`Enter the deletion password for lobby #${id}:`)?.trim() || "";
     if (!manageKey) return;
     if (!window.confirm(`Delete lobby #${id}? This cannot be undone.`)) return;
 
@@ -157,35 +143,23 @@ export default function DraftLobbyPage() {
   }
 
   return (
-    <div className="club-draft-page min-h-screen overflow-x-hidden bg-neutral-950 text-neutral-100">
-      <div className="club-draft-texture pointer-events-none fixed inset-x-0 top-0 h-96" />
-
-      <main className="relative mx-auto max-w-6xl space-y-7 px-5 py-10">
-        <Link className="club-home-link" href="/play">Clear &amp; Sweet</Link>
+    <div className="club-draft-page">
+      <main>
+        <PageHeading
+          kicker="Anime draft"
+          title={
+            <>
+              Create or <i>join a room.</i>
+            </>
+          }
+          poster="trophy"
+        />
         {loadError && <p role="alert">{loadError}</p>}
-        <header className="club-draft-header rounded-3xl border border-fuchsia-500/20 bg-neutral-900/75 p-6 shadow-2xl shadow-fuchsia-950/20 backdrop-blur md:p-8">
-          <div className="flex flex-wrap items-start justify-between gap-6">
-            <div className="max-w-2xl">
-              <p className="text-xs uppercase tracking-[0.24em] text-fuchsia-300">
-                Anime draft
-              </p>
-              <h1 className="mt-3 text-3xl font-black tracking-tight text-white md:text-5xl">
-                Create or join a room.
-              </h1>
-            </div>
-            <div className="club-room-count rounded-2xl border border-neutral-800 bg-neutral-950/80 px-5 py-4 text-sm">
-              <p className="text-neutral-500">Rooms</p>
-              <p className="mt-1 text-2xl font-bold text-white">{lobbies.length}</p>
-            </div>
-          </div>
-        </header>
 
         {rematchOf && !lastCreatedId && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/25 bg-cyan-500/10 p-4">
             <div>
-              <p className="font-semibold text-cyan-100">
-                Rematch setup for archived room #{rematchOf}
-              </p>
+              <p className="font-semibold text-cyan-100">Rematch setup for archived room #{rematchOf}</p>
               <p className="text-xs text-cyan-200/70">
                 The original format is selected. Add a host name, then create the new room.
               </p>
@@ -218,77 +192,56 @@ export default function DraftLobbyPage() {
           </div>
         )}
 
-        <section className="grid gap-5 lg:grid-cols-[1.5fr_0.75fr]">
-          <form
-            onSubmit={handleCreate}
-            className="club-sheet space-y-5 rounded-2xl border border-neutral-800 bg-neutral-900/75 p-5 backdrop-blur"
-          >
+        <section className="club-forms">
+          <form onSubmit={handleCreate} className="club-sheet club-create">
             <div>
-              <p className="text-xs uppercase tracking-[0.18em] text-fuchsia-300">
-                Create
-              </p>
-              <h2 className="mt-1 text-xl font-semibold text-white">Format</h2>
+              <p className="club-label">Create</p>
+              <h2>Format</h2>
             </div>
 
-            <DraftPresetPicker value={preset} onChange={setPreset} accent="fuchsia" />
+            <DraftPresetPicker value={preset} onChange={setPreset} />
 
-            <div className="flex flex-col gap-3 sm:flex-row">
+            <div className="club-name-row">
               <label className="flex-1">
                 <span className="sr-only">Host name</span>
                 <input
-                  className="club-draft-input w-full rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm outline-none transition placeholder:text-neutral-600 focus:border-fuchsia-400"
+                  className="club-draft-input"
                   placeholder="Host name (recommended)"
                   value={hostName}
                   onChange={(event) => setHostName(event.target.value)}
                 />
               </label>
-              <button
-                type="submit"
-                disabled={createBusy}
-                className="club-action-button rounded-xl bg-fuchsia-500 px-6 py-3 text-sm font-bold text-white transition hover:bg-fuchsia-400 disabled:opacity-60"
-              >
+              <button type="submit" disabled={createBusy} className="club-action-button">
                 {createBusy ? "Creating…" : `Create ${preset} room`}
               </button>
             </div>
           </form>
 
-          <form
-            onSubmit={handleJoin}
-            className="club-sheet flex flex-col justify-between rounded-2xl border border-neutral-800 bg-neutral-900/75 p-5"
-          >
+          <form onSubmit={handleJoin} className="club-sheet club-join">
             <div>
-              <p className="text-xs uppercase tracking-[0.18em] text-neutral-400">
-                Join
-              </p>
-              <h2 className="mt-1 text-xl font-semibold text-white">Room code</h2>
+              <p className="club-label">Join</p>
+              <h2>Room code</h2>
             </div>
-            <div className="mt-6 space-y-3">
+            <div className="club-code-row">
               <input
-                className="club-draft-input w-full rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm outline-none transition placeholder:text-neutral-600 focus:border-fuchsia-400"
+                className="club-draft-input"
                 placeholder="Room number"
                 required
                 value={joinCode}
                 onChange={(event) => setJoinCode(event.target.value)}
               />
-              <button
-                type="submit"
-                className="club-join-button w-full rounded-xl border border-neutral-700 bg-neutral-800 py-3 text-sm font-semibold text-white transition hover:bg-neutral-700"
-              >
+              <button type="submit" className="club-join-button">
                 Open lobby
               </button>
             </div>
           </form>
         </section>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-2xl font-bold text-white">Rooms</h2>
-          </div>
-          <button
-            type="button"
-            onClick={refreshLobbies}
-            className="club-join-button rounded-lg border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm text-neutral-300 transition hover:bg-neutral-800"
-          >
+        <div className="club-rooms-heading">
+          <h2>
+            Rooms <span>{lobbies.length}</span>
+          </h2>
+          <button type="button" onClick={refreshLobbies} className="club-refresh">
             Refresh
           </button>
         </div>

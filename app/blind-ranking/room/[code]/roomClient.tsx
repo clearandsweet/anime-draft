@@ -198,7 +198,6 @@ export default function BlindRankingRoomClient({ code: rawCode }: { code: string
 
   return (
     <main className="blind-page blind-room-page">
-      <div className="blind-orbit blind-orbit-one" />
       <nav className="blind-nav">
         <a href="/blind-ranking">Blind Ranking</a>
         <span>Room {code}</span>

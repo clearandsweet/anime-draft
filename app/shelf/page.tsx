@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import PageHeading from "../components/screening/PageHeading";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readApiResponse } from "../lib/apiResponse";
 import type { WorkResult } from "../lib/shelf/characters";
@@ -272,18 +272,17 @@ export default function ShelfPage() {
 
   return (
     <main className="shelf-page">
-      <nav className="shelf-nav">
-        <Link href="/explore">Clear &amp; Sweet</Link>
-        <span>Figure Shelf</span>
-      </nav>
-
-      <header className="shelf-hero">
-        <p className="shelf-eyebrow">Figure picks from your own list</p>
-        <h1>Figure Shelf</h1>
-        <p className="shelf-lede">
-          Every show on your AniList or MyAnimeList, scored by you, matched against about 90,000 figures for
-          sale in three shops. Each franchise counts once, at your highest score for any entry that shares its characters.
-        </p>
+      <div className="shelf-hero">
+        <PageHeading
+          poster="books"
+          kicker="Figure picks from your own list"
+          title={<>Figure <i>Shelf</i></>}
+        >
+          <p className="cs-intro">
+            Every show on your AniList or MyAnimeList, scored by you, matched against about 90,000 figures for
+            sale in three shops. Each franchise counts once, at your highest score for any entry that shares its characters.
+          </p>
+        </PageHeading>
         <form
           className="shelf-form"
           onSubmit={(event) => {
@@ -307,7 +306,7 @@ export default function ShelfPage() {
           </button>
         </form>
         {error ? <p className="shelf-error" role="alert">{error}</p> : null}
-      </header>
+      </div>
 
       {ratingError && <p className="shelf-error" role="status">Storage is unavailable. Your new ratings will last until you close or reload this page.</p>}
       {shelf && !loading ? (

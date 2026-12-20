@@ -200,14 +200,14 @@ function Ballot({ lobbyId, pokemonRoute }: { lobbyId: string; pokemonRoute: bool
   return (
     <div className="min-h-screen bg-neutral-950 font-sans text-neutral-100">
       <main className="relative z-10 mx-auto max-w-6xl px-3 pb-10 sm:px-6">
-        <header className="space-y-3 pb-5 pt-6">
+        <header className="cs-ballot space-y-3 pb-5 pt-6">
           <nav className="flex flex-wrap justify-between gap-2 text-sm text-emerald-300">
             <Link href={rooms} className="hover:underline">← Draft rooms</Link>
             <a href="#pick-history" className="hover:underline">Pick history ↓</a>
             <Link href={board} className="hover:underline">Board downloads ↗</Link>
           </nav>
           <div>
-            <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-neutral-400">
+            <p className="cs-kicker">
               {pokemon ? "Pokémon" : "Anime"} draft #{lobbyId} · {lobby.players.length} boards
             </p>
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 164">
+  <defs>
+    <path id="spark" d="M0-12Q1-1 8 0Q1 1 0 12Q-1 1-8 0Q-1-1 0-12Z" fill="#fff2bf"/>
+    <path id="star" d="M0-23 6-7 22-7 9 4 14 21 0 11-14 21-9 4-22-7-6-7Z" fill="#ffe39e"/>
+  </defs>
+  <g transform="rotate(-6 105 100)">
+    <rect x="26" y="28" width="142" height="124" rx="8" fill="#cc433a" stroke="#431934" stroke-width="4"/>
+    <rect x="40" y="34" width="122" height="110" rx="4" fill="#ffdea1" stroke="#5a2638" stroke-width="3"/>
+    <path d="M56 52H144M56 70H144M56 88H144M56 106H144M56 124H144" stroke="#c48b6b" stroke-width="1.4"/>
+    <path d="M55 109 75 93 92 103 119 65 139 78" stroke="#206c67" fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M33 48H47M33 68H47M33 88H47M33 108H47M33 128H47" stroke="#51213a" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <g stroke="#502139" stroke-width="3"><circle cx="153" cy="131" r="29" fill="#f2a547"/><circle cx="153" cy="131" r="23" fill="#b95a36"/></g>
+  <use href="#star" transform="translate(153 131) scale(.73)"/><use href="#spark" transform="translate(175 106) scale(1.3)"/>
+</svg>

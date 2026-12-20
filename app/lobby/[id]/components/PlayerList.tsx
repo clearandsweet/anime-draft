@@ -58,7 +58,7 @@ export function PlayerList({
                                     return (
                                         <div
                                             key={slotName}
-                                            className={`group relative w-full overflow-hidden rounded border ${squareImages ? "aspect-square" : "aspect-[3/4]"} ${col.glow}`}
+                                            className={`cs-slot group relative w-full overflow-hidden rounded border ${squareImages ? "aspect-square" : "aspect-[3/4]"} border-neutral-700`}
                                         >
                                             {char ? (
                                                 <>

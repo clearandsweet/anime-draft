@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import PageHeading from "../../../components/screening/PageHeading";
 import { FormEvent, useState } from "react";
 import type { BlindRankingCount } from "../../../lib/blindRanking";
 import type { CustomRanking } from "../../../lib/customRanking";
@@ -172,11 +173,13 @@ export default function NewCustomRankingPage() {
         <span>Creator</span>
       </nav>
 
-      <header className="custom-builder-hero">
-        <p className="blind-eyebrow">Build the surprise</p>
-        <h1>Make your own<br />blind ranking.</h1>
-        <p>Add more choices than the final list to give every player a different game.</p>
-      </header>
+      <PageHeading
+        poster="deck"
+        kicker="Build the surprise"
+        title={<>Make your own <i>blind ranking.</i></>}
+      >
+        <p className="cs-intro">Add more choices than the final list to give every player a different game.</p>
+      </PageHeading>
 
       <form className="custom-builder-form" onSubmit={save}>
         <section className="custom-builder-details">

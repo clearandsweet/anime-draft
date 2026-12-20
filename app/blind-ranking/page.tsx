@@ -2,6 +2,7 @@
 
 import { FormEvent, useMemo, useState } from "react";
 import Link from "next/link";
+import PageHeading from "../components/screening/PageHeading";
 import { useLocalRanking } from "../components/useLocalRanking";
 import { useCopyText } from "../components/useCopyText";
 import BlindRankingBoard from "../components/BlindRankingBoard";
@@ -102,25 +103,16 @@ export default function BlindRankingPage() {
 
   return (
     <main className={`blind-page${items.length ? " blind-playing" : ""}`}>
-      <div className="blind-orbit blind-orbit-one" />
-      <div className="blind-orbit blind-orbit-two" />
-      <nav className="blind-nav">
-        <Link href="/play">Clear &amp; Sweet</Link>
-        <span>Blind Ranking</span>
-      </nav>
-
-      <header className="blind-hero">
-        <p className="blind-eyebrow">One reveal. One permanent choice.</p>
-        <h1>
-          Rank now.
-          <br />
-          Regret later.
-        </h1>
-        <p className="blind-lede">
+      <PageHeading
+        poster="mystery"
+        kicker="Blind Ranking · One reveal. One permanent choice."
+        title={<>Rank now. <i>Regret later.</i></>}
+      >
+        <p className="cs-intro">
           Shows and characters arrive one at a time. Place each card before you
           know what comes next—and live with the list you made.
         </p>
-      </header>
+      </PageHeading>
 
       {fallback}
       {playMode === "solo" && !loading && resume}

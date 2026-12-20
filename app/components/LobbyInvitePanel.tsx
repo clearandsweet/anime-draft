@@ -38,7 +38,6 @@ export function LobbyInvitePanel({
   const [canShare, setCanShare] = useState(false);
   const [status, setStatus] = useState("");
   const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isPokemon = draftType === "pokemon";
   const route = useMemo(
     () => getLobbyRoute(draftType, lobbyId),
     [draftType, lobbyId]
@@ -107,35 +106,29 @@ export function LobbyInvitePanel({
     }
   }
 
-  const accentBorder = isPokemon ? "border-red-500/40" : "border-fuchsia-500/40";
-  const accentGlow = isPokemon ? "bg-red-500/10" : "bg-fuchsia-500/10";
-  const primaryButton = isPokemon
-    ? "border-red-500 bg-red-600/20 text-red-100 hover:bg-red-600/30"
-    : "border-fuchsia-500 bg-fuchsia-600/20 text-fuchsia-100 hover:bg-fuchsia-600/30";
-
   return (
     <section
       aria-labelledby={`invite-${draftType}-${lobbyId}`}
-      className={`mb-6 rounded-xl border ${accentBorder} ${accentGlow} p-4`}
+      className="cs-invite mb-6"
     >
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2
               id={`invite-${draftType}-${lobbyId}`}
-              className="text-sm font-bold text-white"
+              className="text-xl"
             >
               Invite your draft crew
             </h2>
-            <span className="rounded-full border border-neutral-600 bg-neutral-950/60 px-2 py-0.5 font-mono text-xs font-bold tracking-widest text-white">
+            <span className="cs-invite-code">
               #{lobbyId}
             </span>
           </div>
-          <p className="mt-1 text-xs text-neutral-300">
+          <p className="mt-1 text-sm">
             Send this link before the host starts. {playerCount}{" "}
             {playerCount === 1 ? "player is" : "players are"} here now.
           </p>
-          <p className="mt-2 truncate font-mono text-[11px] text-neutral-500">
+          <p className="mt-2 truncate font-mono text-xs">
             {inviteUrl || route}
           </p>
         </div>
@@ -145,7 +138,7 @@ export function LobbyInvitePanel({
             type="button"
             onClick={copyInvite}
             disabled={!inviteUrl}
-            className={`rounded-lg border px-3 py-2 text-sm font-semibold transition disabled:cursor-wait disabled:opacity-50 ${primaryButton}`}
+            className="cs-invite-copy"
           >
             Copy Invite Link
           </button>
@@ -153,14 +146,13 @@ export function LobbyInvitePanel({
             <button
               type="button"
               onClick={shareInvite}
-              className="rounded-lg border border-neutral-600 bg-neutral-900/80 px-3 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"
             >
               Share Invite
             </button>
           )}
         </div>
       </div>
-      <p aria-live="polite" className="mt-2 min-h-4 text-xs text-emerald-300">
+      <p aria-live="polite" className="cs-invite-notice">
         {status}
       </p>
     </section>

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import PageHeading from "../../components/screening/PageHeading";
 import { useEffect, useState } from "react";
 import type { CustomRankingSummary } from "../../lib/customRanking";
 import { readApiResponse } from "../../lib/apiResponse";
@@ -43,27 +44,24 @@ export default function CustomRankingsPage() {
 
   return (
     <main className="blind-page custom-library-page">
-      <div className="blind-orbit blind-orbit-one" />
       <nav className="blind-nav">
         <Link href="/blind-ranking">Blind Ranking</Link>
         <span>Community Library</span>
       </nav>
 
-      <header className="custom-library-hero">
-        <div>
-          <p className="blind-eyebrow">Made by everybody</p>
-          <h1>Pick a list.<br />Trust your gut.</h1>
-        </div>
-        <div className="custom-library-intro">
-          <p>
-            Every game shuffles the pool and reveals one choice at a time. Search
-            by ranking, creator, tag, or anything inside the list.
-          </p>
-          <Link className="blind-primary-action" href="/blind-ranking/custom/new">
-            Make a ranking
-          </Link>
-        </div>
-      </header>
+      <PageHeading
+        poster="mystery"
+        kicker="Made by everybody"
+        title={<>Pick a list. <i>Trust your gut.</i></>}
+      >
+        <p className="cs-intro">
+          Every game shuffles the pool and reveals one choice at a time. Search
+          by ranking, creator, tag, or anything inside the list.
+        </p>
+        <Link className="blind-primary-action" href="/blind-ranking/custom/new">
+          Make a ranking
+        </Link>
+      </PageHeading>
 
       <section className="custom-search-shell">
         <label htmlFor="custom-ranking-search">Find a ranking</label>

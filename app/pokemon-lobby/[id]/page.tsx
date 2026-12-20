@@ -816,7 +816,7 @@ function DraftRoom({ lobbyId }: { lobbyId: string }) {
     const isHost = iAmHost;
     return (
       <div className="min-h-screen bg-neutral-900 text-neutral-100 flex items-center justify-center p-4 font-sans">
-        <div className="bg-neutral-900 border border-neutral-700 rounded-2xl w-full max-w-4xl p-6 shadow-[0_0_30px_rgba(0,0,0,0.8)] relative">
+        <div className="cs-waiting w-full max-w-5xl relative">
           <h1 className="text-xl font-bold text-white text-center mb-4">
             Pokémon Draft Lobby #{lobbyId}
           </h1>
@@ -884,7 +884,7 @@ function DraftRoom({ lobbyId }: { lobbyId: string }) {
                     />
                     <button
                       onClick={tryJoin}
-                      className="mt-2 bg-neutral-800 border border-neutral-700 rounded px-3 py-2 text-sm hover:bg-neutral-700"
+                      className="cs-room-cta mt-2"
                     >
                       Join Lobby
                     </button>
@@ -933,7 +933,7 @@ function DraftRoom({ lobbyId }: { lobbyId: string }) {
             <button
               onClick={() => setShowStartReview(true)}
               disabled={!iAmHost || !readyToStart}
-              className={`px-4 py-2 rounded-lg border ${iAmHost && readyToStart ? "bg-emerald-600/20 border-emerald-500 text-emerald-300 hover:bg-emerald-600/30" : "bg-neutral-800 border-neutral-700 text-neutral-400 opacity-60"}`}
+              className={`cs-start-draft px-4 py-2 rounded-lg border ${iAmHost && readyToStart ? "bg-emerald-600/20 border-emerald-500 text-emerald-300 hover:bg-emerald-600/30" : "bg-neutral-800 border-neutral-700 text-neutral-400 opacity-60"}`}
             >
               Review &amp; Start Draft
             </button>
@@ -966,7 +966,7 @@ function DraftRoom({ lobbyId }: { lobbyId: string }) {
     );
     const pollButtonLabel = pollCopied ? "Link Copied!" : "Copy Vote Link";
     return (
-      <div className="min-h-screen bg-neutral-900 text-neutral-100 p-4 font-sans">
+      <div className="cs-completed min-h-screen bg-neutral-900 text-neutral-100 p-4 font-sans">
         <header className="max-w-6xl mx-auto flex flex-col gap-4">
           <div>
             <h1 className="text-2xl font-bold text-white text-center">
@@ -985,7 +985,7 @@ function DraftRoom({ lobbyId }: { lobbyId: string }) {
             </button>
             <a
               href={`/pokemon-lobby/${lobbyId}/vote`}
-              className="px-4 py-2 rounded-lg border border-red-500/60 text-sm text-red-300 hover:bg-red-600/20"
+              className="cs-room-cta"
             >
               Open Voting Page
             </a>
@@ -1013,7 +1013,7 @@ function DraftRoom({ lobbyId }: { lobbyId: string }) {
             return (
               <div
                 key={p.id}
-                className="bg-neutral-900 border border-neutral-800 rounded-2xl p-4 flex flex-col gap-4 shadow-[0_0_30px_rgba(0,0,0,0.45)]"
+                className="cs-final-board bg-neutral-900 border border-neutral-800 rounded-2xl p-4 flex flex-col gap-4"
               >
                 <div
                   ref={(el) => { boardRefs.current[p.id] = el; }}
@@ -1031,7 +1031,7 @@ function DraftRoom({ lobbyId }: { lobbyId: string }) {
                           key={slotName}
                           className="flex flex-col bg-neutral-900 border border-neutral-800 rounded-xl overflow-hidden"
                         >
-                          <div className={`text-[10px] uppercase font-semibold text-center py-1 ${col.overlay} text-white`}>
+                          <div className={`cs-final-slot text-[10px] uppercase font-semibold text-center py-1 ${col.text}`}>
                             {slotName}
                           </div>
                           <div className="aspect-square w-full bg-neutral-950 flex items-center justify-center relative z-20 p-1">
@@ -1085,7 +1085,7 @@ function DraftRoom({ lobbyId }: { lobbyId: string }) {
   const needReconnect = identityReady && lobby.draftActive && !iAmJoined;
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-neutral-200 font-sans selection:bg-red-900 selection:text-white pb-20 relative">
+    <div className="cs-active-draft min-h-screen bg-neutral-950 text-neutral-200 font-sans selection:bg-red-900 selection:text-white pb-20 relative">
       {/* Reconnect modal */}
       {needReconnect && (
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 backdrop-blur-sm">
@@ -1119,8 +1119,9 @@ function DraftRoom({ lobbyId }: { lobbyId: string }) {
             Waiting for host {lobby.hostName ?? "(host)"} to finish the draft.
           </div>
         )}
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="cs-turn-head flex flex-wrap items-start justify-between gap-3">
           <DraftTimer
+            className="cs-game-clock"
             lobby={lobby}
             isHost={Boolean(iAmHost)}
             onTogglePause={handleTogglePause}
@@ -1176,7 +1177,7 @@ function DraftRoom({ lobbyId }: { lobbyId: string }) {
         <DraftTurnGuide lobby={lobby} viewerName={meName} />
       </header>
 
-      <main className="grid lg:grid-cols-[1fr_1fr] gap-4 p-4">
+      <main className="cs-game-grid">
         <DraftProgressPanel
           lobby={lobby}
           viewerName={meName}
@@ -1189,38 +1190,40 @@ function DraftRoom({ lobbyId }: { lobbyId: string }) {
           boardRefs={boardRefs}
           squareImages
         />
-        {poolNotice}
-        <PokemonPool
-          pokemon={pokemon}
-          filteredPool={filteredPool}
-          filters={filters}
-          setFilters={setFilters}
-          onPick={beginDraftPick}
-          onSearch={() => {
-            setShowSearchModal(true);
-            setSearchQuery("");
-            setSearchResults([]);
-            setSearchError(null);
-          }}
-          onRandom={handleRandomPick}
-          shortlistedIds={shortlistedSet}
-          shortlistOrder={shortlistedIds}
-          scoutSlotPlans={scoutSlotPlans}
-          scoutCoverage={scoutCoverage}
-          availableSlotNames={viewerOpenSlotNames}
-          pickAvailability={pickAvailability}
-          scoutNoticeNames={scoutNoticeNames}
-          showShortlistOnly={showShortlistOnly}
-          onToggleShortlist={toggleShortlist}
-          onMoveShortlist={moveShortlist}
-          onPrioritizeShortlist={prioritizeShortlist}
-          onClearScoutQueue={clearScoutQueue}
-          onSetScoutSlotPlan={updateScoutSlotPlan}
-          onDismissScoutNotice={() => setScoutNoticeNames(null)}
-          onToggleShortlistOnly={() =>
-            setShowShortlistOnly((showing) => !showing)
-          }
-        />
+        <div className="cs-pool">
+          {poolNotice}
+          <PokemonPool
+            pokemon={pokemon}
+            filteredPool={filteredPool}
+            filters={filters}
+            setFilters={setFilters}
+            onPick={beginDraftPick}
+            onSearch={() => {
+              setShowSearchModal(true);
+              setSearchQuery("");
+              setSearchResults([]);
+              setSearchError(null);
+            }}
+            onRandom={handleRandomPick}
+            shortlistedIds={shortlistedSet}
+            shortlistOrder={shortlistedIds}
+            scoutSlotPlans={scoutSlotPlans}
+            scoutCoverage={scoutCoverage}
+            availableSlotNames={viewerOpenSlotNames}
+            pickAvailability={pickAvailability}
+            scoutNoticeNames={scoutNoticeNames}
+            showShortlistOnly={showShortlistOnly}
+            onToggleShortlist={toggleShortlist}
+            onMoveShortlist={moveShortlist}
+            onPrioritizeShortlist={prioritizeShortlist}
+            onClearScoutQueue={clearScoutQueue}
+            onSetScoutSlotPlan={updateScoutSlotPlan}
+            onDismissScoutNotice={() => setScoutNoticeNames(null)}
+            onToggleShortlistOnly={() =>
+              setShowShortlistOnly((showing) => !showing)
+            }
+          />
+        </div>
       </main>
 
       {/* Pokédex Search Modal */}

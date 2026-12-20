@@ -1,5 +1,6 @@
 "use client";
 
+import PageHeading from "../components/screening/PageHeading";
 import { useState, useCallback, useEffect, useRef } from "react";
 import {
   ZERO_RETREAT, NONZERO_RETREAT, BASIC_TYPES, OUTCOMES, OUTCOMES_FIRST,
@@ -58,7 +59,7 @@ function overallOf(R, p2) {
   return { good: 100 * (p2 * e + (1 - p2) * ok), strict: 100 * (p2 * e + (1 - p2) * opt),
     eff: 100 * (p2 * e + (1 - p2) * okE), effStrict: 100 * (p2 * e + (1 - p2) * optE) };
 }
-const COL = { overall: "#e6edf3", c1: "#4fc3f7", c2a: "#66bb6a", c2b: "#ff9800", c3: "#4dd0e1", either: "#ffd54f", bad: "#ef5350" };
+const COL = { overall: "var(--cs-type)", c1: "var(--cs-blue)", c2a: "var(--cs-green)", c2b: "var(--cs-accent)", c3: "var(--cs-purple)", either: "var(--cs-gold)", bad: "var(--cs-coral)" };
 // Outcome donut colors: one ramp per group, darkest = most common / most important
 //   blue = attacks from a normal start · teal = attacks after a Meowth start
 //   gray = no attack, normal start      · coral = no attack, Meowth start · green = Budew backup
@@ -266,21 +267,21 @@ export default function App() {
   const frac = (n, t) => `${n.toLocaleString()} / ${t.toLocaleString()}`;
 
   const tc = (type) => {
-    if (type === "latias_ex") return "#b388ff";
-    if (type === "tatsugiri") return "#80cbc4";
-    if (type === "mew_ex") return "#f48fb1";
-    if (type === "snorunt") return "#4dd0e1";
-    if (BASIC_TYPES.has(type)) return "#4fc3f7";
-    if (["carmine", "salvatore", "boss", "hilda", "lillies", "pokemon_catcher"].includes(type)) return "#ff8a65";
-    if (["wally", "judge", "lucian"].includes(type)) return "#a1887f";
-    if (type === "water_energy" || type === "bubbly_water_energy") return "#29b6f6";
-    if (type === "ignition_energy") return "#ff7043";
-    if (["pokegear", "pokepad", "poffin", "ultra_ball", "nest_ball", "energy_search", "call_bell", "secret_box"].includes(type)) return "#ce93d8";
-    if (["switch_card", "air_balloon", "scoop_up", "surfing_beach"].includes(type)) return "#aed581";
-    if (type === "starmie") return "#7986cb";
-    if (type === "froslass") return "#80deea";
-    if (type === "evolution_pokemon") return "#ffa726";
-    return "#555";
+    if (type === "latias_ex") return "var(--cs-purple)";
+    if (type === "tatsugiri") return "var(--cs-green)";
+    if (type === "mew_ex") return "var(--cs-pink)";
+    if (type === "snorunt") return "var(--cs-purple)";
+    if (BASIC_TYPES.has(type)) return "var(--cs-blue)";
+    if (["carmine", "salvatore", "boss", "hilda", "lillies", "pokemon_catcher"].includes(type)) return "var(--cs-accent)";
+    if (["wally", "judge", "lucian"].includes(type)) return "var(--cs-gold)";
+    if (type === "water_energy" || type === "bubbly_water_energy") return "var(--cs-blue)";
+    if (type === "ignition_energy") return "var(--cs-accent)";
+    if (["pokegear", "pokepad", "poffin", "ultra_ball", "nest_ball", "energy_search", "call_bell", "secret_box"].includes(type)) return "var(--cs-purple)";
+    if (["switch_card", "air_balloon", "scoop_up", "surfing_beach"].includes(type)) return "var(--cs-green)";
+    if (type === "starmie") return "var(--cs-purple)";
+    if (type === "froslass") return "var(--cs-green)";
+    if (type === "evolution_pokemon") return "var(--cs-gold)";
+    return "var(--cs-sub)";
   };
 
   const bestOf = (k, fn) => {
@@ -296,45 +297,17 @@ export default function App() {
   const R = results;
 
   return (
-    <div className="combo-sim" style={S.root}>
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap');
-        @keyframes spin{to{transform:rotate(360deg)}}
-        @keyframes flash{0%{background:rgba(79,195,247,0.15)}100%{background:transparent}}
-        *{box-sizing:border-box}
-        ::-webkit-scrollbar{width:6px}
-        ::-webkit-scrollbar-thumb{background:#30363d;border-radius:3px}
-        .sim-grid{display:grid;grid-template-columns:370px 1fr;gap:20px;max-width:1280px;margin:0 auto}
-        .combo-sim :focus-visible{outline:2px solid #79c0ff!important;outline-offset:3px}
-        .combo-sim button:disabled{opacity:.65;cursor:default!important}
-        .combo-sim .combo-setting>div{flex-shrink:0}
-        .combo-sim .combo-setting input{flex-shrink:0}
-        .combo-sim button:enabled:hover{filter:brightness(1.18)}
-        @media (max-width:860px){.sim-grid{grid-template-columns:minmax(0,1fr)}}
-        @media (max-width:500px){
-          .combo-sim{padding:34px 12px 18px!important;overflow-wrap:anywhere}
-          .combo-sim h1{font-size:clamp(17px,5.4vw,24px)!important}
-          .combo-sim .sim-grid>div{padding:14px!important}
-          .combo-sim button{min-height:40px;white-space:nowrap;overflow-wrap:normal}
-          .combo-sim .combo-setting{flex-direction:column;align-items:flex-start!important}
-          .combo-sim .combo-setting span{font-size:12px!important;line-height:1.5}
-          .combo-sim .combo-setting button{min-width:90px;font-size:13px}
-          .combo-sim input,.combo-sim textarea{font-size:16px!important}
-          .combo-sim textarea{height:210px!important}
-        }
-        @media(prefers-reduced-motion:reduce){.combo-sim *{animation:none!important}}
-      `}</style>
-
-      <header style={S.hdr}>
-        <div style={S.pb}><div style={S.pbc}/></div>
-        <h1 style={S.ttl}>COMBO SIMULATOR</h1>
-        <p style={S.stl}>Pokémon TCG · Opening Hand Monte Carlo</p>
-      </header>
+    <main className="combo-sim">
+      <PageHeading
+        poster="deck"
+        kicker="Pokémon TCG · Opening Hand Monte Carlo"
+        title={<>Combo <i>Simulator</i></>}
+      />
 
       <div className="sim-grid">
         <div style={S.left}>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
-            <label htmlFor="combo-deck" style={S.l1}>DECK LIST</label>
+            <label htmlFor="combo-deck" style={S.l1}>Deck list</label>
             <button type="button" style={S.ib} disabled={running || deckText === SAMPLE_DECK} onClick={() => {
               resetOutput();
               setDeckText(SAMPLE_DECK);
@@ -356,7 +329,7 @@ export default function App() {
             <div className="combo-setting" style={{display:"flex",alignItems:"center",gap:8}}>
               <input id="combo-p2" type="number" min="0" max="100" step="0.5" style={{...S.ni,width:90}} value={isNaN(p2Pct) ? "" : p2Pct}
                 onChange={e => changeP2(parseFloat(e.target.value))} onBlur={() => changeP2(Math.round(p2 * 1000) / 10)}/>
-              <span style={{fontSize:10,color:"#94a3b4"}}>Weights the overall estimate. Default 87.5, for a deck that chooses to go second.</span>
+              <span style={{fontSize:13,color:"var(--cs-sub)"}}>Weights the overall estimate. Default 87.5, for a deck that chooses to go second.</span>
             </div>
           </div>
           <div style={{marginTop:10}}>
@@ -366,7 +339,7 @@ export default function App() {
                 {[["smart","Smart"],["always","Always"]].map(([k,l]) => (
                   <button key={k} style={{...S.ib,...(carmineMode===k?S.iba:{})}} disabled={running} aria-pressed={carmineMode===k} onClick={() => { if (k !== carmineMode) resetOutput(); changeCarmine(k); }}>{l}</button>))}
               </div>
-              <span style={{fontSize:10,color:"#94a3b4"}}>Smart keeps the opening hand when it already sets up a turn-2 attack. Always plays Carmine whenever it can be reached.</span>
+              <span style={{fontSize:13,color:"var(--cs-sub)"}}>Smart keeps the opening hand when it already sets up a turn-2 attack. Always plays Carmine whenever it can be reached.</span>
             </div>
           </div>
 
@@ -377,14 +350,14 @@ export default function App() {
                 {ITERS.map(n => <button key={n} style={{...S.ib,...(iterations===n?S.iba:{})}} disabled={running} aria-pressed={iterations===n} onClick={() => setIterations(n)}>{n>=1000?`${n/1000}K`:n}</button>)}
               </div>
             </div>
-            <button style={{...S.rb,...(running?{background:"#953833"}:{})}} onClick={running ? cancel : run}>
+            <button style={{...S.rb,...(running?{background:"var(--cs-coral)",color:"var(--cs-ground)"}:{})}} onClick={running ? cancel : run}>
               {running ? "Cancel" : "▶ RUN"}
             </button>
           </div>
 
           {running && (
-            <div role="status" style={{marginTop:12,fontSize:12,color:"#b6deff"}}>
-              <progress value={completed} max={iterations} aria-label="Simulation progress" style={{width:"100%",accentColor:"#4fc3f7"}}/>
+            <div role="status" style={{marginTop:12,fontSize:14,color:"var(--cs-blue)"}}>
+              <progress value={completed} max={iterations} aria-label="Simulation progress" style={{width:"100%",accentColor:"var(--cs-blue)"}}/>
               {completed.toLocaleString()} / {iterations.toLocaleString()} hands · {Math.floor(completed / iterations * 100)}%
             </div>
           )}
@@ -399,13 +372,13 @@ export default function App() {
                   <div key={name} style={{...S.pr, borderLeft:`3px solid ${tc(info.type)}`}}>
                     <span style={S.pc}>{info.count}×</span>
                     <span style={S.pn}>{name}</span>
-                    {info.isBasic && <span style={{...S.pt, color:"#4fc3f7"}}>
+                    {info.isBasic && <span style={{...S.pt, color:"var(--cs-blue)"}}>
                       {ZERO_RETREAT.has(info.type)?"BASIC·0RC":NONZERO_RETREAT.has(info.type)?"BASIC·RC":"BASIC?"}
                     </span>}
-                    {(info.type==="starmie"||info.type==="froslass") && <span style={{...S.pt,color:"#80deea"}}>MEGA·TARGET</span>}
-                    {info.type==="evolution_pokemon" && <span style={{...S.pt,color:"#ffa726"}}>EVOL</span>}
-                    {(info.type==="water_energy"||info.type==="bubbly_water_energy") && <span style={{...S.pt,color:"#29b6f6"}}>{"{W}"}</span>}
-                    {info.type==="ignition_energy" && <span style={{...S.pt,color:"#ff7043"}}>{"{C}/{C}{C}{C}"}</span>}
+                    {(info.type==="starmie"||info.type==="froslass") && <span style={{...S.pt,color:"var(--cs-green)"}}>MEGA·TARGET</span>}
+                    {info.type==="evolution_pokemon" && <span style={{...S.pt,color:"var(--cs-gold)"}}>EVOL</span>}
+                    {(info.type==="water_energy"||info.type==="bubbly_water_energy") && <span style={{...S.pt,color:"var(--cs-blue)"}}>{"{W}"}</span>}
+                    {info.type==="ignition_energy" && <span style={{...S.pt,color:"var(--cs-accent)"}}>{"{C}/{C}{C}{C}"}</span>}
                   </div>
                 ))}
               </div>
@@ -416,9 +389,9 @@ export default function App() {
         <div style={S.right}>
           {!results && !running && (
             <div style={S.emp}>
-              <div style={{fontSize:48,opacity:.25}}>⚡</div>
+              <div className="sim-star" aria-hidden="true">✦</div>
               <p style={S.ept}>Paste your deck list and hit Run</p>
-              <div style={{display:"flex",flexDirection:"column",gap:8,width:"100%",maxWidth:500,marginTop:6}}>
+              <div style={{display:"flex",flexDirection:"column",gap:8,width:"100%",maxWidth:620,marginTop:6}}>
                 <CB c={COL.c1} t="COMBO 1 — Going First (your turn 2)" d="Turn 1: Carmine (set up the board, then a new hand of 5), unless your hand already sets up a turn-2 attack (Smart, the default) — or every time (Always). Critical: a Mega attacks on turn 2 with energy + a gust (Boss's Orders, or Pokémon Catcher heads so Hilda / Salvatore can be the Supporter). Also counted: a Mega attacks with no gust, and Boss or Hilda for turn 2."/>
                 <CB c={COL.c2a} t="COMBO 2a — Water → Mega Starmie ex (2nd)" d="Staryu + Basic or Bubbly {W} + Salvatore → Jet Blow. Starmie not all prized."/>
                 <CB c={COL.c2b} t="COMBO 2b — Ignition → Mega Starmie ex (2nd)" d="Ignition on the Evolution = {C}{C}{C} → Nebula Beam."/>
@@ -426,21 +399,21 @@ export default function App() {
                 <CB c={COL.either} t="EITHER — Starmie or Froslass attacks T1 (2nd)" d="The same game succeeds at Combo 2 (Water or Ignition) or Combo 3 — not the sum, overlap counted once."/>
                 <CB c={COL.bad} t="DIAGNOSTIC: Forced Start Meowth" d="All basics in the opening hand are Meowth ex (1 or 2+), so Meowth starts Active. 'No rescue' = no other Basic in hand and no Nest Ball / Poffin / Ultra Ball / Poké Pad that can bench one this turn, so Meowth has nothing to switch or retreat to."/>
               </div>
-              <div style={{marginTop:12,padding:"10px 12px",background:"#0d1117",borderRadius:8,border:"1px solid #21262d",maxWidth:500,width:"100%"}}>
+              <div style={{marginTop:12,padding:"10px 12px",background:"var(--cs-ground)",borderRadius:5,border:"1px solid var(--cs-line)",maxWidth:500,width:"100%"}}>
                 <label style={S.l2}>KEY MECHANICS</label>
-                <p style={{fontSize:11,color:"#8b949e",margin:"4px 0 0",lineHeight:1.6}}>
-                  <strong style={{color:"#4fc3f7"}}>Moving Active:</strong> Switch, Scoop Up Cyclone, one Surfing Beach swap (Water → Water), plus one free retreat (Mew ex or Budew 0RC, Air Balloon, Latias ex).<br/>
-                  <strong style={{color:"#29b6f6"}}>Water:</strong> Basic or Bubbly {"{W}"} in hand, or Energy Search → Basic {"{W}"} (can’t fetch Bubbly).<br/>
-                  <strong style={{color:"#f48fb1"}}>Mew ex:</strong> 0RC pivot. Memory Helix copying isn’t a separate route — it never adds a T1 line Mew’s free retreat doesn’t already give.<br/>
-                  <strong style={{color:"#ce93d8"}}>Resources:</strong> Each search card, Switch, Scoop and Balloon is spent once per plan.<br/>
-                  <strong style={{color:"#ce93d8"}}>Discards:</strong> Ultra Ball (2) and Secret Box (3) are paid only with cards that turn’s combo doesn’t use.<br/>
-                  <strong style={{color:"#e6edf3"}}>Overall:</strong> going-second share × (a Mega attacks turn 1 going second) + going-first share × (good start going first: critical, Mega attacks, or decent).<br/>
-                  <strong style={{color:"#e6edf3"}}>Effective (headline):</strong> the overall rate, but a forced Meowth ex start counts only if Meowth gets out of the Active Spot and a Mega still attacks at the first chance (turn 1 going second; turn 2 going first, with the switch or retreat on turn 1 or 2). Going second this changes nothing, since attacking turn 1 already means Meowth got out; going first, a Meowth start that only reaches Boss / Hilda / Salvatore for turn 2 no longer counts.<br/>
-                  <strong style={{color:"#4fc3f7"}}>Going first:</strong> turn 1 = items, abilities, bench, 1 attachment, 1 retreat; turn 2 = Supporter, 2nd attachment, evolve, attack. A spare attachment can pay a 1-energy retreat. Ignition is discarded at the end of its turn, so it only powers turn 2 as the turn-2 attachment.<br/>
-                  <strong style={{color:"#ff8a65"}}>Carmine:</strong> Smart (default) skips it when the opening hand, without the turn-2 draw, already sets up a Mega attack on turn 2; otherwise (and always under Always) it is played turn 1 going first if it can be reached (hand, Pokégear, Meowth ex, Ultra Ball → Meowth, Secret Box). Before it: bench basics, search to the Bench, the turn-1 attachment, Air Balloon, Stadium. Then the hand is discarded (a Boss or Mega in it is lost) and 5 new cards can still be used on turn 1.<br/>
-                  <strong style={{color:"#ff8a65"}}>Pokémon Catcher:</strong> an Item, so the Supporter stays free. Played turn 2 before choosing the Supporter, one at a time until heads (50% each).<br/>
-                  <strong style={{color:"#ce93d8"}}>Scoop Up:</strong> also rescues a stranded Active Meowth ex — Scoop it, promote, replay it for Last-Ditch Catch.<br/>
-                  <strong style={{color:"#ef5350"}}>Prizing:</strong> The Mega must be in the deck (not prized, not in hand) for Salvatore.
+                <p style={{fontSize:14,color:"var(--cs-sub)",margin:"4px 0 0",lineHeight:1.6}}>
+                  <strong style={{color:"var(--cs-blue)"}}>Moving Active:</strong> Switch, Scoop Up Cyclone, one Surfing Beach swap (Water → Water), plus one free retreat (Mew ex or Budew 0RC, Air Balloon, Latias ex).<br/>
+                  <strong style={{color:"var(--cs-blue)"}}>Water:</strong> Basic or Bubbly {"{W}"} in hand, or Energy Search → Basic {"{W}"} (can’t fetch Bubbly).<br/>
+                  <strong style={{color:"var(--cs-pink)"}}>Mew ex:</strong> 0RC pivot. Memory Helix copying isn’t a separate route — it never adds a T1 line Mew’s free retreat doesn’t already give.<br/>
+                  <strong style={{color:"var(--cs-purple)"}}>Resources:</strong> Each search card, Switch, Scoop and Balloon is spent once per plan.<br/>
+                  <strong style={{color:"var(--cs-purple)"}}>Discards:</strong> Ultra Ball (2) and Secret Box (3) are paid only with cards that turn’s combo doesn’t use.<br/>
+                  <strong style={{color:"var(--cs-type)"}}>Overall:</strong> going-second share × (a Mega attacks turn 1 going second) + going-first share × (good start going first: critical, Mega attacks, or decent).<br/>
+                  <strong style={{color:"var(--cs-type)"}}>Effective (headline):</strong> the overall rate, but a forced Meowth ex start counts only if Meowth gets out of the Active Spot and a Mega still attacks at the first chance (turn 1 going second; turn 2 going first, with the switch or retreat on turn 1 or 2). Going second this changes nothing, since attacking turn 1 already means Meowth got out; going first, a Meowth start that only reaches Boss / Hilda / Salvatore for turn 2 no longer counts.<br/>
+                  <strong style={{color:"var(--cs-blue)"}}>Going first:</strong> turn 1 = items, abilities, bench, 1 attachment, 1 retreat; turn 2 = Supporter, 2nd attachment, evolve, attack. A spare attachment can pay a 1-energy retreat. Ignition is discarded at the end of its turn, so it only powers turn 2 as the turn-2 attachment.<br/>
+                  <strong style={{color:"var(--cs-accent)"}}>Carmine:</strong> Smart (default) skips it when the opening hand, without the turn-2 draw, already sets up a Mega attack on turn 2; otherwise (and always under Always) it is played turn 1 going first if it can be reached (hand, Pokégear, Meowth ex, Ultra Ball → Meowth, Secret Box). Before it: bench basics, search to the Bench, the turn-1 attachment, Air Balloon, Stadium. Then the hand is discarded (a Boss or Mega in it is lost) and 5 new cards can still be used on turn 1.<br/>
+                  <strong style={{color:"var(--cs-accent)"}}>Pokémon Catcher:</strong> an Item, so the Supporter stays free. Played turn 2 before choosing the Supporter, one at a time until heads (50% each).<br/>
+                  <strong style={{color:"var(--cs-purple)"}}>Scoop Up:</strong> also rescues a stranded Active Meowth ex — Scoop it, promote, replay it for Last-Ditch Catch.<br/>
+                  <strong style={{color:"var(--cs-coral)"}}>Prizing:</strong> The Mega must be in the deck (not prized, not in hand) for Salvatore.
                 </p>
               </div>
             </div>
@@ -448,7 +421,7 @@ export default function App() {
 
           {running && (
             <div style={S.emp}>
-              <div style={{width:32,height:32,border:"3px solid #30363d",borderTop:"3px solid #4fc3f7",borderRadius:"50%",animation:"spin .8s linear infinite"}}/>
+              <div style={{width:32,height:32,border:"3px solid var(--cs-line)",borderTop:"3px solid var(--cs-blue)",borderRadius:"50%",animation:"combo-spin .8s linear infinite"}}/>
               <p style={S.ept}>Running {(iterations/1000).toFixed(0)}K simulations…</p>
             </div>
           )}
@@ -460,7 +433,7 @@ export default function App() {
               )}
 
               <div style={S.saveBar}>
-                <div style={{fontSize:11,color:"#8b949e",flex:1}}>{runName.trim()?`"${runName.trim()}" · `:""}{(R.iterations/1000).toFixed(0)}K hands</div>
+                <div style={{fontSize:14,color:"var(--cs-sub)",flex:1}}>{runName.trim()?`"${runName.trim()}" · `:""}{(R.iterations/1000).toFixed(0)}K hands</div>
                 <button style={S.saveBtn} onClick={saveRun}>{R.savedId && savedRuns.some(r => r.id === R.savedId) ? "Save a copy" : "Save run"}</button>
               </div>
 
@@ -481,9 +454,9 @@ export default function App() {
               </div>
 
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:10}}>
-                <ST l={`Carmine on turn 1 (1st) · ${R.carmineMode === "always" ? "always" : "smart"}`} v={`${pct(R.carmine,R.total)}%`} s={R.carmineMode === "always" ? `${frac(R.carmine, R.total)} going-first games` : `kept the hand instead in ${pct(R.carmine_skip || 0,R.total)}% (attack already set up)`} c="#ff8a65"/>
-                <ST l="After Carmine: a Mega attacks turn 2" v={R.carmine ? `${pct(R.carmine_attack,R.carmine)}%` : "—"} s={R.carmine ? `of Carmine games · ${frac(R.carmine_attack, R.carmine)}` : "Carmine never reached"} c="#ff8a65"/>
-                <ST l="After Carmine: critical turn 2" v={R.carmine ? `${pct(R.carmine_crit,R.carmine)}%` : "—"} s={R.carmine ? `of Carmine games · ${frac(R.carmine_crit, R.carmine)}` : "Carmine never reached"} c="#ff8a65"/>
+                <ST l={`Carmine on turn 1 (1st) · ${R.carmineMode === "always" ? "always" : "smart"}`} v={`${pct(R.carmine,R.total)}%`} s={R.carmineMode === "always" ? `${frac(R.carmine, R.total)} going-first games` : `kept the hand instead in ${pct(R.carmine_skip || 0,R.total)}% (attack already set up)`} c="var(--cs-accent)"/>
+                <ST l="After Carmine: a Mega attacks turn 2" v={R.carmine ? `${pct(R.carmine_attack,R.carmine)}%` : "—"} s={R.carmine ? `of Carmine games · ${frac(R.carmine_attack, R.carmine)}` : "Carmine never reached"} c="var(--cs-accent)"/>
+                <ST l="After Carmine: critical turn 2" v={R.carmine ? `${pct(R.carmine_crit,R.carmine)}%` : "—"} s={R.carmine ? `of Carmine games · ${frac(R.carmine_crit, R.carmine)}` : "Carmine never reached"} c="var(--cs-accent)"/>
               </div>
 
               <OutcomeBreakdown R={R} prev={savedRuns.find(r => r.outcome && r.id !== R.savedId)}/>
@@ -492,9 +465,9 @@ export default function App() {
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:10}}>
                 <ST l="Forced Start Meowth" v={`${pct(R.meowth_stuck,R.total)}%`} s={R.stuck_excused2 != null ? `still a success: ${pct(R.stuck_excused2,R.total)}% going 2nd · ${pct(R.stuck_excused1,R.total)}% going 1st` : `${R.meowth_stuck.toLocaleString()} games`} c={COL.bad} dg/>
                 <ST l="Stuck (No Rescue)" v={`${pct(R.meowth_no_rescue,R.total)}%`} s="Forced Meowth start with no other Basic in hand and no search card that can bench one on turn 1." c={COL.bad} dg/>
-                <ST l="Starmie Prized" v={`${pct(R.starmie_prized,R.total)}%`} s={`${R.starmie_prized.toLocaleString()}`} c="#7986cb" dg/>
-                <ST l="Froslass Prized" v={`${pct(R.froslass_prized,R.total)}%`} s={`${R.froslass_prized.toLocaleString()}`} c="#80deea" dg/>
-                <ST l="Avg Mulligans" v={(R.mulligans/R.total).toFixed(3)} s={`${R.mulligans.toLocaleString()} total`} c="#ffa726"/>
+                <ST l="Starmie Prized" v={`${pct(R.starmie_prized,R.total)}%`} s={`${R.starmie_prized.toLocaleString()}`} c="var(--cs-purple)" dg/>
+                <ST l="Froslass Prized" v={`${pct(R.froslass_prized,R.total)}%`} s={`${R.froslass_prized.toLocaleString()}`} c="var(--cs-green)" dg/>
+                <ST l="Avg Mulligans" v={(R.mulligans/R.total).toFixed(3)} s={`${R.mulligans.toLocaleString()} total`} c="var(--cs-gold)"/>
               </div>
 
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(240px,100%),1fr))",gap:10}}>
@@ -502,10 +475,10 @@ export default function App() {
                 <BD t="Combo 2b Paths" d={R.c2b} tot={R.c2b_success} st={R.total} c={COL.c2b}/>
                 <BD t="Combo 3 Paths" d={R.c3} tot={R.c3_success} st={R.total} c={COL.c3}/>
                 <BD t="Combo 1 critical · how the gust was found" d={R.c1} tot={R.c1_success} st={R.total} c={COL.c1} keys={FIRST_KEYS}/>
-                <BD t="Carmine on turn 1 · how it was found" d={R.carmineRoute} tot={R.carmine} st={R.total} c="#ff8a65" labels={CARMINE_LABELS}/>
+                <BD t="Carmine on turn 1 · how it was found" d={R.carmineRoute} tot={R.carmine} st={R.total} c="var(--cs-accent)" labels={CARMINE_LABELS}/>
               </div>
 
-              <div style={{padding:12,background:"#0d1117",borderRadius:8,border:"1px solid #21262d"}}>
+              <div style={{padding:12,background:"var(--cs-ground)",borderRadius:5,border:"1px solid var(--cs-line)"}}>
                 <label style={S.l2}>SEARCH CHAINS MODELED</label>
                 <div style={{display:"flex",flexDirection:"column",gap:5,marginTop:4}}>
                   <CH i="🎁" f="Secret Box (ACE SPEC)" t="Discard 3 → Salvatore + Balloon + best Item"/>
@@ -535,7 +508,7 @@ export default function App() {
           <div style={S.histHdr}>
             <div>
               <label style={S.l1}>RUN HISTORY</label>
-              <p style={{fontSize:11,color:"#94a3b4",margin:"2px 0 0"}}>{savedRuns.length} saved · best values highlighted</p>
+              <p style={{fontSize:14,color:"var(--cs-sub)",margin:"2px 0 0"}}>{savedRuns.length} saved · best values highlighted</p>
             </div>
             <button style={S.clrBtn} onClick={clearRuns}>CLEAR ALL</button>
           </div>
@@ -553,7 +526,7 @@ export default function App() {
                 <th style={{...S.th,minWidth:60,color:COL.c1}}>1st<br/><span style={S.thSub}>critical</span></th>
                 <th style={{...S.th,minWidth:60,color:COL.c1}}>1st<br/><span style={S.thSub}>Mega atk</span></th>
                 <th style={{...S.th,minWidth:60,color:COL.c1}}>1st<br/><span style={S.thSub}>good</span></th>
-                <th style={{...S.th,minWidth:60,color:"#ff8a65"}}>Carm<br/><span style={S.thSub}>T1 / atk</span></th>
+                <th style={{...S.th,minWidth:60,color:"var(--cs-accent)"}}>Carm<br/><span style={S.thSub}>T1 / atk</span></th>
                 <th style={{...S.th,minWidth:60,color:COL.bad}}>Forced<br/><span style={S.thSub}>Meowth</span></th>
                 <th style={{...S.th,minWidth:60,color:"#1D9E75"}}>M→Atk<br/><span style={S.thSub}>of M starts</span></th>
                 <th style={{...S.th,minWidth:50}}>Mull</th>
@@ -563,10 +536,10 @@ export default function App() {
                 {savedRuns.map(r => {
                   const hl = r.id === hlRun;
                   return (
-                    <tr key={r.id} style={{background:hl?"rgba(79,195,247,0.08)":"transparent",animation:hl?"flash 2s ease":"none"}}>
+                    <tr key={r.id} style={{background:hl?"var(--cs-tint)":"transparent",animation:hl?"combo-flash 2s ease":"none"}}>
                       <td style={{...S.td,textAlign:"left"}}>
-                        <div style={{fontWeight:600,color:"#e6edf3",fontSize:11}}>{r.name}{r.carmineMode === "always" ? <span style={{color:"#ff8a65",fontWeight:400}}> · Carmine always</span> : null}</div>
-                        <div style={{fontSize:10,color:"#8b949e",marginTop:1}}>{r.timestamp}</div>
+                        <div style={{fontWeight:600,color:"var(--cs-type)",fontSize:14}}>{r.name}{r.carmineMode === "always" ? <span style={{color:"var(--cs-accent)",fontWeight:400}}> · Carmine always</span> : null}</div>
+                        <div style={{fontSize:13,color:"var(--cs-sub)",marginTop:1}}>{r.timestamp}</div>
                         {r.deckText && <button type="button" style={{...S.ib,marginTop:5}} disabled={running}
                           aria-label={`Load deck and settings for ${r.name}`} onClick={() => restoreRun(r)}>Load deck</button>}
                       </td>
@@ -580,7 +553,7 @@ export default function App() {
                       <TDC v={r.c1} best={bests?.c1} color={COL.c1}/>
                       <TDC v={r.c1atk} best={bests?.c1atk} color={COL.c1}/>
                       <TDC v={r.c1ok} best={bests?.c1ok} color={COL.c1}/>
-                      <td style={{...S.td,color:"#ff8a65",fontWeight:700,fontSize:11}}>{r.carmine ?? "—"}% / {r.carmineAtk}{r.carmineAtk === "—" ? "" : "%"}</td>
+                      <td style={{...S.td,color:"var(--cs-accent)",fontWeight:700,fontSize:14}}>{r.carmine ?? "—"}% / {r.carmineAtk}{r.carmineAtk === "—" ? "" : "%"}</td>
                       <TDC v={r.meowthStuck} best={bests?.ms} color={COL.bad}/>
                       <TDC v={r.meowthAttack} best={bests?.ma} color="#1D9E75"/>
                       <td style={S.td}>{r.avgMull}</td>
@@ -607,16 +580,16 @@ export default function App() {
                 <DC label="Forced Meowth" a={savedRuns[0].meowthStuck} b={savedRuns[1].meowthStuck} higher={false}/>
                 <DC label="M→Atk" a={savedRuns[0].meowthAttack} b={savedRuns[1].meowthAttack} higher/>
               </div>
-              <div style={{fontSize:10,color:"#94a3b4",marginTop:6}}>“{savedRuns[0].name}” vs “{savedRuns[1].name}”</div>
+              <div style={{fontSize:13,color:"var(--cs-sub)",marginTop:6}}>“{savedRuns[0].name}” vs “{savedRuns[1].name}”</div>
             </div>
           )}
         </div>
       )}
 
-      <footer style={{textAlign:"center",fontSize:9,color:"#30363d",marginTop:20,letterSpacing:".04em"}}>
+      <footer style={{textAlign:"center",fontSize:12,color:"var(--cs-sub)",marginTop:20,letterSpacing:".04em"}}>
         Monte Carlo · PTCGL-format parsing · mulligan → prizes → draw → resource-aware plan search (one retreat/turn, each card spent once)
       </footer>
-    </div>
+    </main>
   );
 }
 
@@ -627,10 +600,10 @@ function arcPath(r0, r1, a0, a1) {
   const L = a1 - a0 > Math.PI ? 1 : 0;
   return `M${P(r1, a0)}A${r1},${r1} 0 ${L} 1 ${P(r1, a1)}L${P(r0, a1)}A${r0},${r0} 0 ${L} 0 ${P(r0, a0)}Z`;
 }
-function Delta({ d, goodUp, size = 9.5 }) {
+function Delta({ d, goodUp, size = 12 }) {
   if (d == null || isNaN(d)) return null;
   const r = Math.round(d * 100) / 100;
-  const col = r === 0 ? "#6e7681" : (r > 0) === goodUp ? "#66bb6a" : "#ef5350";
+  const col = r === 0 ? "var(--cs-sub)" : (r > 0) === goodUp ? "var(--cs-green)" : "var(--cs-coral)";
   return <span style={{fontSize:size,color:col,fontVariantNumeric:"tabular-nums",marginLeft:6,whiteSpace:"nowrap"}}>{r > 0 ? "+" : r < 0 ? "−" : "±"}{Math.abs(r).toFixed(2)}</span>;
 }
 function Donut({ rings, center, sub, fmt, delta, maxW = 280 }) {
@@ -650,27 +623,27 @@ function Donut({ rings, center, sub, fmt, delta, maxW = 280 }) {
             return <path key={`${ri}-${it.k}`} d={d} fill={it.color} style={{cursor:"pointer"}} onMouseEnter={() => setHov(msg)} onClick={() => setHov(msg)}><title>{msg}</title></path>;
           });
         })}
-        <text x="150" y={dr == null ? 150 : 143} textAnchor="middle" fontSize="28" fontWeight="700" fill="#e6edf3">{center}</text>
-        <text x="150" y={dr == null ? 171 : 163} textAnchor="middle" fontSize="12" fill="#8b949e">{sub}</text>
+        <text x="150" y={dr == null ? 150 : 143} textAnchor="middle" fontSize="28" fontWeight="700" fill="var(--cs-type)">{center}</text>
+        <text x="150" y={dr == null ? 171 : 163} textAnchor="middle" fontSize="12" fill="var(--cs-sub)">{sub}</text>
         {dr != null && <text x="150" y="183" textAnchor="middle" fontSize="12" fontWeight="700"
-          fill={dr === 0 ? "#6e7681" : (dr > 0) === delta.goodUp ? "#66bb6a" : "#ef5350"}>
+          fill={dr === 0 ? "var(--cs-sub)" : (dr > 0) === delta.goodUp ? "var(--cs-green)" : "var(--cs-coral)"}>
           {dr > 0 ? "+" : dr < 0 ? "−" : "±"}{Math.abs(dr).toFixed(2)} vs saved</text>}
       </svg>
-      <div style={{textAlign:"center",fontSize:10.5,color:hov?"#c9d1d9":"#484f58",minHeight:16,margin:"4px 0 8px"}}>{hov || "Hover or tap a slice"}</div>
+      <div style={{textAlign:"center",fontSize:13,color:hov?"var(--cs-type)":"var(--cs-sub)",minHeight:16,margin:"4px 0 8px"}}>{hov || "Hover or tap a slice"}</div>
     </div>
   );
 }
 function OutLegend({ groups, fmt }) {
   return (
-    <div style={{fontSize:10.5}}>
+    <div style={{fontSize:13}}>
       {groups.map(({ title, d, goodUp, items }) => (
         <div key={title} style={{marginBottom:6}}>
-          <div style={{color:"#c9d1d9",fontWeight:700,margin:"6px 0 3px"}}>{title}<Delta d={d} goodUp={goodUp} size={10}/></div>
+          <div style={{color:"var(--cs-type)",fontWeight:700,margin:"6px 0 3px"}}>{title}<Delta d={d} goodUp={goodUp} size={12}/></div>
           {items.filter(x => x.n > 0 || (x.d != null && Math.abs(x.d) >= 0.005)).map(it => (
-            <div key={it.k} style={{display:"flex",alignItems:"center",gap:7,padding:"2px 0",color:"#8b949e"}}>
+            <div key={it.k} style={{display:"flex",alignItems:"center",gap:7,padding:"2px 0",color:"var(--cs-sub)"}}>
               <span style={{width:9,height:9,borderRadius:2,background:it.color,flex:"none"}}/>
               <span style={{flex:1}}>{it.label}</span>
-              <span style={{color:"#c9d1d9",fontVariantNumeric:"tabular-nums"}}>{fmt(it.n)}</span>
+              <span style={{color:"var(--cs-type)",fontVariantNumeric:"tabular-nums"}}>{fmt(it.n)}</span>
               <Delta d={it.d} goodUp={it.goodUp ?? it.g[0] === "v"}/>
             </div>
           ))}
@@ -703,18 +676,18 @@ function OutcomeBreakdown({ R, prev }) {
   const noiseAll = P ? 100 / Math.sqrt(Math.min(N, prev.iterations || N)) : null;
   const noiseS = P && MS > 0 ? 100 / Math.sqrt(Math.min(MS, ((prevS || 0) / 100) * (prev.iterations || N)) || 1) : null;
 
-  const card = {padding:12,background:"#0d1117",borderRadius:8,border:"1px solid #21262d"};
+  const card = {padding:12,background:"var(--cs-ground)",borderRadius:5,border:"1px solid var(--cs-line)"};
   return (
     <div style={card}>
       <label style={S.l2}>OUTCOME BREAKDOWN · GOING SECOND (TURN 2)</label>
-      <div style={{fontSize:10,color:P?"#8b949e":"#484f58",margin:"-2px 0 10px",lineHeight:1.5}}>
-        {P ? <>Changes vs saved run <span style={{color:"#c9d1d9"}}>“{prev.name}”</span>, in percentage points. Moves under about ±{noiseAll.toFixed(2)} are noise at this run size.</>
+      <div style={{fontSize:13,color:P?"var(--cs-sub)":"var(--cs-sub)",margin:"-2px 0 10px",lineHeight:1.5}}>
+        {P ? <>Changes vs saved run <span style={{color:"var(--cs-type)"}}>“{prev.name}”</span>, in percentage points. Moves under about ±{noiseAll.toFixed(2)} are noise at this run size.</>
            : <>Tip: save a run, change your list, run again — every slice then shows how much it moved.</>}
       </div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(260px,100%),1fr))",gap:18}}>
         <div>
-          <div style={{fontSize:11,color:"#c9d1d9",fontWeight:700}}>All games</div>
-          <div style={{fontSize:10,color:"#94a3b4",marginBottom:4}}>Inner ring: attack or not · outer ring: why</div>
+          <div style={{fontSize:14,color:"var(--cs-type)",fontWeight:700}}>All games</div>
+          <div style={{fontSize:13,color:"var(--cs-sub)",marginBottom:4}}>Inner ring: attack or not · outer ring: why</div>
           <Donut
             rings={[
               { r0: 62, r1: 84, total: N, items: [
@@ -732,8 +705,8 @@ function OutcomeBreakdown({ R, prev }) {
           ]}/>
         </div>
         <div>
-          <div style={{fontSize:11,color:"#c9d1d9",fontWeight:700}}>Forced Meowth ex starts</div>
-          <div style={{fontSize:10,color:"#94a3b4",marginBottom:4}}>
+          <div style={{fontSize:14,color:"var(--cs-type)",fontWeight:700}}>Forced Meowth ex starts</div>
+          <div style={{fontSize:13,color:"var(--cs-sub)",marginBottom:4}}>
             100% = Meowth ex is your only basic ({pAll(MS)} of games{P && prevS != null ? <>, was {prevS.toFixed(2)}%</> : null})
             {noiseS != null && <> · noise ±{noiseS.toFixed(1)}</>}
           </div>
@@ -746,7 +719,7 @@ function OutcomeBreakdown({ R, prev }) {
               ...(sb > 0 ? [{ title: `Backup: Budew Active · ${pS(sb)}`, d: null, goodUp: true, items: stuckRel.filter(x => x.g[0] === "b") }] : []),
               { title: `No attack · ${pS(MS - sv - sb)}`, d: null, goodUp: false, items: stuckRel.filter(x => x.g[0] === "n") },
             ]}/>
-          </>) : <div style={{fontSize:11,color:"#94a3b4",padding:"30px 0",textAlign:"center"}}>No forced Meowth ex starts in this run</div>}
+          </>) : <div style={{fontSize:14,color:"var(--cs-sub)",padding:"30px 0",textAlign:"center"}}>No forced Meowth ex starts in this run</div>}
         </div>
       </div>
     </div>
@@ -772,12 +745,12 @@ function OutcomeFirst({ R, prev }) {
   const p = (n) => `${(100 * n / N).toFixed(2)}%`;
   const dd = (n, g) => P ? (100 * n) / N - sumP(g) : null;
   return (
-    <div style={{padding:12,background:"#0d1117",borderRadius:8,border:"1px solid #21262d"}}>
+    <div style={{padding:12,background:"var(--cs-ground)",borderRadius:5,border:"1px solid var(--cs-line)"}}>
       <label style={S.l2}>OUTCOME BREAKDOWN · GOING FIRST (YOUR TURN 2)</label>
-      <div style={{fontSize:10,color:"#94a3b4",margin:"-2px 0 10px",lineHeight:1.5}}>
+      <div style={{fontSize:13,color:"var(--cs-sub)",margin:"-2px 0 10px",lineHeight:1.5}}>
         {R.carmineMode === "always" ? <>Carmine is played on turn 1 whenever it can be reached ({p(R.carmine || 0)} of games).</>
           : <>Carmine is played on turn 1 ({p(R.carmine || 0)} of games) unless the opening hand already sets up a turn-2 attack ({p(R.carmine_skip || 0)} kept the hand).</>} Critical = a Mega attacks on turn 2 with energy
-        and a gust: Boss’s Orders, or Pokémon Catcher heads with Hilda / Salvatore / the Mega already in hand. Each game counts once, in the order listed.{P ? <> Changes vs saved run <span style={{color:"#c9d1d9"}}>“{prev.name}”</span>, in points.</> : null}
+        and a gust: Boss’s Orders, or Pokémon Catcher heads with Hilda / Salvatore / the Mega already in hand. Each game counts once, in the order listed.{P ? <> Changes vs saved run <span style={{color:"var(--cs-type)"}}>“{prev.name}”</span>, in points.</> : null}
       </div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(260px,100%),1fr))",gap:18,alignItems:"start"}}>
         <Donut rings={[
@@ -801,51 +774,45 @@ function OutcomeFirst({ R, prev }) {
   );
 }
 
-function TDC({v,best,color}){ const n=parseFloat(v); const is=best!=null&&!isNaN(n)&&n===best; return <td style={{...S.td,color,fontWeight:700,background:is?"rgba(255,255,255,0.06)":undefined}}>{v==null?"—":isNaN(n)?v:`${v}%`}</td>; }
-function DC({label,a,b,higher}){ const na=parseFloat(a), nb=parseFloat(b); if(isNaN(na)||isNaN(nb)) return(<div style={{display:"flex",alignItems:"center",gap:6,fontSize:11}}><span style={{color:"#8b949e",minWidth:40}}>{label}</span><span style={{color:"#99a5b4"}}>—</span></div>); const n=+(na-nb).toFixed(2); const g=higher?n>0:n<0; return(<div style={{display:"flex",alignItems:"center",gap:6,fontSize:11}}><span style={{color:"#8b949e",minWidth:40}}>{label}</span><span style={{fontWeight:700,color:n===0?"#6e7681":g?"#66bb6a":"#ef5350",fontSize:12}}>{n>0?"+":""}{n.toFixed(2)}%</span>{n!==0&&<span style={{fontSize:10,color:g?"#66bb6a":"#ef5350"}}>{g?"▲":"▼"}</span>}</div>); }
-function ST({l,v,s,c,dg,big}){ return(<div style={{padding:14,borderRadius:10,border:"1px solid #30363d",borderTop:`3px solid ${c}`,background:dg?"rgba(239,83,80,0.06)":"rgba(255,255,255,0.02)"}}><div style={{fontSize:9,color:"#8b949e",fontWeight:600,letterSpacing:".06em",marginBottom:6,textTransform:"uppercase"}}>{l}</div><div style={{fontSize:big?36:28,fontWeight:700,lineHeight:1,marginBottom:5,color:c}}>{v}</div><div style={{fontSize:10,color:"#94a3b4"}}>{s}</div></div>); }
-function BD({t,d,tot,st,c,keys,labels=METHOD_LABELS}){ return(<div style={{padding:12,background:"#0d1117",borderRadius:8,border:"1px solid #21262d",borderTop:`2px solid ${c}`}}><div style={{fontSize:10,fontWeight:700,color:"#c9d1d9",letterSpacing:".06em",marginBottom:10,textTransform:"uppercase"}}>{t}</div>{(keys||(labels===METHOD_LABELS?SECOND_KEYS:Object.keys(labels))).map(k=>{ const label=labels[k]; const n=d[k]||0; const w=tot>0?(n/tot)*100:0; return(<div key={k} style={{marginBottom:8}}><div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:"#8b949e",marginBottom:3}}><span>{label}</span><span style={{color:"#99a5b4"}}>{n.toLocaleString()} ({st>0?((n/st)*100).toFixed(2):"0"}%)</span></div><div style={{height:5,background:"#21262d",borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",borderRadius:3,width:`${w}%`,background:c,transition:"width .3s",minWidth:n>0?1:0}}/></div></div>);})}</div>); }
-function CB({c,t,d}){ return(<div style={{padding:"8px 12px",background:"#0d1117",borderRadius:8,border:"1px solid #30363d",borderLeft:`3px solid ${c}`}}><div style={{fontSize:10,fontWeight:700,color:c,letterSpacing:".08em",marginBottom:3}}>{t}</div><p style={{fontSize:11,color:"#8b949e",margin:0,lineHeight:1.5}}>{d}</p></div>); }
-function CH({i,f,t}){ return(<div style={{display:"flex",alignItems:"center",gap:8,fontSize:11,flexWrap:"wrap"}}><span style={{width:18,textAlign:"center"}}>{i}</span><span style={{color:"#c9d1d9",fontWeight:600,minWidth:175}}>{f}</span><span style={{color:"#94a3b4"}}>→</span><span style={{color:"#8b949e"}}>{t}</span></div>); }
+function TDC({v,best,color}){ const n=parseFloat(v); const is=best!=null&&!isNaN(n)&&n===best; return <td style={{...S.td,color,fontWeight:700,background:is?"var(--cs-tint)":undefined}}>{v==null?"—":isNaN(n)?v:`${v}%`}</td>; }
+function DC({label,a,b,higher}){ const na=parseFloat(a), nb=parseFloat(b); if(isNaN(na)||isNaN(nb)) return(<div style={{display:"flex",alignItems:"center",gap:6,fontSize:14}}><span style={{color:"var(--cs-sub)",minWidth:40}}>{label}</span><span style={{color:"var(--cs-sub)"}}>—</span></div>); const n=+(na-nb).toFixed(2); const g=higher?n>0:n<0; return(<div style={{display:"flex",alignItems:"center",gap:6,fontSize:14}}><span style={{color:"var(--cs-sub)",minWidth:40}}>{label}</span><span style={{fontWeight:700,color:n===0?"var(--cs-sub)":g?"var(--cs-green)":"var(--cs-coral)",fontSize:14}}>{n>0?"+":""}{n.toFixed(2)}%</span>{n!==0&&<span style={{fontSize:13,color:g?"var(--cs-green)":"var(--cs-coral)"}}>{g?"▲":"▼"}</span>}</div>); }
+function ST({l,v,s,c,dg,big}){ return(<div style={{padding:14,borderRadius:5,border:"1px solid var(--cs-line)",borderTop:`3px solid ${c}`,background:dg?"var(--cs-tint)":"var(--cs-ground)"}}><div style={{fontSize:12,color:"var(--cs-sub)",fontWeight:600,letterSpacing:".06em",marginBottom:6,textTransform:"uppercase"}}>{l}</div><div style={{fontFamily:"var(--cs-display)",fontSize:big?40:31,fontWeight:550,lineHeight:1,marginBottom:5,color:c}}>{v}</div><div style={{fontSize:13,color:"var(--cs-sub)"}}>{s}</div></div>); }
+function BD({t,d,tot,st,c,keys,labels=METHOD_LABELS}){ return(<div style={{padding:12,background:"var(--cs-ground)",borderRadius:5,border:"1px solid var(--cs-line)",borderTop:`2px solid ${c}`}}><div style={{fontSize:13,fontWeight:700,color:"var(--cs-type)",letterSpacing:".06em",marginBottom:10,textTransform:"uppercase"}}>{t}</div>{(keys||(labels===METHOD_LABELS?SECOND_KEYS:Object.keys(labels))).map(k=>{ const label=labels[k]; const n=d[k]||0; const w=tot>0?(n/tot)*100:0; return(<div key={k} style={{marginBottom:8}}><div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:"var(--cs-sub)",marginBottom:3}}><span>{label}</span><span style={{color:"var(--cs-sub)"}}>{n.toLocaleString()} ({st>0?((n/st)*100).toFixed(2):"0"}%)</span></div><div style={{height:5,background:"var(--cs-recess)",borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",borderRadius:3,width:`${w}%`,background:c,transition:"width .3s",minWidth:n>0?1:0}}/></div></div>);})}</div>); }
+function CB({c,t,d}){ return(<div style={{padding:"8px 12px",background:"var(--cs-ground)",borderRadius:5,border:"1px solid var(--cs-line)",borderLeft:`3px solid ${c}`}}><div style={{fontSize:13,fontWeight:700,color:c,letterSpacing:".08em",marginBottom:3}}>{t}</div><p style={{fontSize:14,color:"var(--cs-sub)",margin:0,lineHeight:1.5}}>{d}</p></div>); }
+function CH({i,f,t}){ return(<div style={{display:"flex",alignItems:"center",gap:8,fontSize:14,flexWrap:"wrap"}}><span style={{width:18,textAlign:"center"}}>{i}</span><span style={{color:"var(--cs-type)",fontWeight:600,minWidth:"min(175px, 100%)"}}>{f}</span><span style={{color:"var(--cs-sub)"}}>→</span><span style={{color:"var(--cs-sub)"}}>{t}</span></div>); }
 
 const S={
-  root:{fontFamily:"'Space Mono',monospace",background:"#0d1117",color:"#c9d1d9",minHeight:"100vh",padding:20},
-  hdr:{textAlign:"center",marginBottom:28},
-  pb:{width:44,height:44,borderRadius:"50%",background:"linear-gradient(180deg,#ef5350 50%,#fafafa 50%)",border:"3px solid #444",margin:"0 auto 10px",position:"relative",boxShadow:"0 0 24px rgba(239,83,80,0.25)"},
-  pbc:{position:"absolute",top:"50%",left:"50%",transform:"translate(-50%,-50%)",width:12,height:12,borderRadius:"50%",background:"#fafafa",border:"3px solid #444"},
-  ttl:{fontSize:26,fontWeight:700,letterSpacing:".15em",color:"#e6edf3",margin:0},
-  stl:{fontSize:11,color:"#99a5b4",letterSpacing:".2em",marginTop:4,textTransform:"uppercase"},
-  left:{background:"#161b22",borderRadius:12,padding:18,border:"1px solid #30363d",minWidth:0},
-  right:{background:"#161b22",borderRadius:12,padding:22,border:"1px solid #30363d",minHeight:420,minWidth:0},
-  l1:{fontSize:11,fontWeight:700,letterSpacing:".12em",color:"#8b949e",textTransform:"uppercase",display:"block",marginBottom:3},
-  l2:{fontSize:10,fontWeight:700,letterSpacing:".12em",color:"#99a5b4",textTransform:"uppercase",display:"block",marginBottom:6},
-  hint:{fontSize:11,color:"#94a3b4",margin:"0 0 6px",lineHeight:1.4},
-  ta:{width:"100%",height:280,background:"#0d1117",border:"1px solid #30363d",borderRadius:8,color:"#c9d1d9",fontFamily:"inherit",fontSize:12,padding:10,resize:"vertical",outline:"none",lineHeight:1.7,boxSizing:"border-box"},
-  ni:{width:"100%",background:"#0d1117",border:"1px solid #30363d",borderRadius:6,color:"#e6edf3",fontFamily:"inherit",fontSize:12,padding:"7px 10px",outline:"none",boxSizing:"border-box"},
+  left:{background:"var(--cs-paper)",borderRadius:5,padding:18,border:"1px solid var(--cs-line)",minWidth:0},
+  right:{background:"var(--cs-paper)",borderRadius:5,padding:22,border:"1px solid var(--cs-line)",minHeight:420,minWidth:0},
+  l1:{fontFamily:"var(--cs-display)",fontSize:29,fontWeight:500,letterSpacing:"-.045em",display:"block"},
+  l2:{fontFamily:"var(--cs-mono)",fontSize:12,fontWeight:700,letterSpacing:".12em",color:"var(--cs-sub)",textTransform:"uppercase",display:"block",marginBottom:6},
+  hint:{fontSize:14,color:"var(--cs-sub)",margin:"12px 0",lineHeight:1.4},
+  ta:{width:"100%",height:280,background:"var(--cs-ground)",border:"1px solid var(--cs-control)",borderRadius:4,color:"var(--cs-type)",fontFamily:"var(--cs-mono)",fontSize:14,padding:10,resize:"vertical",lineHeight:1.7,boxSizing:"border-box"},
+  ni:{width:"100%",background:"var(--cs-ground)",border:"1px solid var(--cs-control)",borderRadius:4,color:"var(--cs-type)",fontFamily:"inherit",fontSize:16,padding:"7px 10px",boxSizing:"border-box"},
   cr:{display:"flex",justifyContent:"space-between",alignItems:"flex-end",marginTop:10,gap:10,flexWrap:"wrap"},
-  ib:{background:"#21262d",border:"1px solid #30363d",color:"#8b949e",padding:"3px 9px",borderRadius:5,fontSize:10,cursor:"pointer",fontFamily:"inherit"},
-  iba:{background:"#1f6feb",border:"1px solid #1f6feb",color:"#fff"},
-  rb:{background:"linear-gradient(135deg,#1f6feb,#388bfd)",border:"none",color:"#fff",padding:"9px 18px",borderRadius:8,fontSize:12,fontWeight:700,cursor:"pointer",letterSpacing:".06em",fontFamily:"inherit",whiteSpace:"nowrap"},
-  err:{background:"rgba(239,83,80,0.08)",border:"1px solid #ef5350",borderRadius:8,padding:10,marginTop:10,fontSize:11,color:"#ef5350"},
-  wrn:{background:"rgba(255,167,38,0.08)",border:"1px solid rgba(255,167,38,0.25)",borderRadius:8,padding:10,fontSize:11,color:"#ffa726",lineHeight:1.5},
-  pw:{marginTop:14,padding:10,background:"#0d1117",borderRadius:8,border:"1px solid #21262d"},
+  ib:{background:"var(--cs-ground)",border:"1px solid var(--cs-line)",color:"var(--cs-sub)",padding:"3px 9px",borderRadius:5,fontSize:13,cursor:"pointer",fontFamily:"inherit"},
+  iba:{background:"var(--cs-type)",border:"1px solid var(--cs-type)",color:"var(--cs-ground)"},
+  rb:{background:"var(--cs-action)",border:"none",color:"var(--cs-on)",padding:"9px 18px",borderRadius:5,fontSize:14,fontWeight:700,cursor:"pointer",letterSpacing:".06em",fontFamily:"inherit",whiteSpace:"nowrap"},
+  err:{background:"var(--cs-tint)",border:"1px solid var(--cs-coral)",borderRadius:5,padding:10,marginTop:10,fontSize:14,color:"var(--cs-coral)"},
+  wrn:{background:"var(--cs-tint)",border:"1px solid var(--cs-line)",borderRadius:5,padding:10,fontSize:14,color:"var(--cs-gold)",lineHeight:1.5},
+  pw:{marginTop:14,padding:10,background:"var(--cs-ground)",borderRadius:5,border:"1px solid var(--cs-line)"},
   pl:{display:"flex",flexDirection:"column",gap:2,maxHeight:220,overflowY:"auto"},
-  pr:{display:"flex",alignItems:"center",gap:6,padding:"2px 7px",fontSize:10.5,background:"#161b22",borderRadius:4},
-  pc:{color:"#8b949e",minWidth:22,fontWeight:700},
-  pn:{flex:1,color:"#c9d1d9"},
-  pt:{fontSize:8,fontWeight:700,letterSpacing:".1em"},
-  emp:{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",height:"100%",minHeight:350,gap:14},
-  ept:{fontSize:12,color:"#94a3b4",textAlign:"center"},
-  saveBar:{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"8px 12px",background:"#0d1117",borderRadius:8,border:"1px solid #21262d",gap:12},
-  saveBtn:{background:"#238636",border:"1px solid #2ea043",color:"#fff",padding:"6px 14px",borderRadius:6,fontSize:10,fontWeight:700,cursor:"pointer",fontFamily:"inherit",letterSpacing:".06em",whiteSpace:"nowrap"},
-  histSec:{maxWidth:1280,margin:"24px auto 0",background:"#161b22",borderRadius:12,padding:20,border:"1px solid #30363d"},
-  histHdr:{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:14},
-  clrBtn:{background:"transparent",border:"1px solid #30363d",color:"#99a5b4",padding:"4px 10px",borderRadius:5,fontSize:9,fontWeight:700,cursor:"pointer",fontFamily:"inherit",letterSpacing:".08em"},
-  tblWrap:{overflowX:"auto",borderRadius:8,border:"1px solid #21262d"},
-  tbl:{width:"100%",borderCollapse:"collapse",fontSize:11},
-  th:{padding:"10px 8px",textAlign:"center",color:"#8b949e",fontSize:9,fontWeight:700,letterSpacing:".08em",textTransform:"uppercase",borderBottom:"1px solid #21262d",background:"#0d1117",whiteSpace:"nowrap"},
-  thSub:{fontWeight:400,fontSize:8},
-  td:{padding:"10px 8px",textAlign:"center",borderBottom:"1px solid #161b22",fontSize:12,whiteSpace:"nowrap"},
-  delBtn:{background:"transparent",border:"none",color:"#94a3b4",fontSize:12,cursor:"pointer",padding:"2px 6px",borderRadius:4,lineHeight:1},
-  deltaBox:{marginTop:14,padding:12,background:"#0d1117",borderRadius:8,border:"1px solid #21262d"},
+  pr:{display:"flex",alignItems:"center",gap:6,padding:"2px 7px",fontSize:13,background:"var(--cs-paper)",borderRadius:4},
+  pc:{color:"var(--cs-sub)",minWidth:22,fontWeight:700},
+  pn:{flex:1,color:"var(--cs-type)"},
+  pt:{fontSize:12,fontWeight:700,letterSpacing:".1em"},
+  emp:{display:"flex",flexDirection:"column",alignItems:"center",gap:12},
+  ept:{fontFamily:"var(--cs-display)",fontSize:26,lineHeight:1.12,letterSpacing:"-.04em",textAlign:"center"},
+  saveBar:{display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",padding:"8px 12px",background:"var(--cs-ground)",borderRadius:5,border:"1px solid var(--cs-line)",gap:12},
+  saveBtn:{background:"var(--cs-action)",border:"1px solid var(--cs-action)",color:"var(--cs-on)",padding:"6px 14px",borderRadius:5,fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit",letterSpacing:".06em",whiteSpace:"nowrap"},
+  histSec:{maxWidth:1280,margin:"24px auto 0",background:"var(--cs-paper)",borderRadius:5,padding:20,border:"1px solid var(--cs-line)"},
+  histHdr:{display:"flex",flexWrap:"wrap",gap:10,justifyContent:"space-between",alignItems:"flex-start",marginBottom:14},
+  clrBtn:{background:"transparent",border:"1px solid var(--cs-line)",color:"var(--cs-sub)",padding:"4px 10px",borderRadius:5,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",letterSpacing:".08em"},
+  tblWrap:{overflowX:"auto",borderRadius:5,border:"1px solid var(--cs-line)"},
+  tbl:{width:"100%",borderCollapse:"collapse",fontSize:14},
+  th:{padding:"10px 8px",textAlign:"center",color:"var(--cs-sub)",fontSize:12,fontWeight:700,letterSpacing:".08em",textTransform:"uppercase",borderBottom:"1px solid var(--cs-line)",background:"var(--cs-ground)",whiteSpace:"nowrap"},
+  thSub:{fontWeight:400,fontSize:12},
+  td:{padding:"10px 8px",textAlign:"center",borderBottom:"1px solid var(--cs-paper)",fontSize:14,whiteSpace:"nowrap"},
+  delBtn:{background:"transparent",border:"none",color:"var(--cs-sub)",fontSize:14,cursor:"pointer",padding:"2px 6px",borderRadius:4,lineHeight:1},
+  deltaBox:{marginTop:14,padding:12,background:"var(--cs-ground)",borderRadius:5,border:"1px solid var(--cs-line)"},
 };

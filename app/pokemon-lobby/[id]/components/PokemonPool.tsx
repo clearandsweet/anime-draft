@@ -124,7 +124,7 @@ export function PokemonPool({
         />
       )}
       <div
-        className="mb-3 rounded-xl border border-neutral-700 bg-neutral-900/90 p-3 shadow-[0_10px_20px_rgba(0,0,0,0.6)] backdrop-blur-sm lg:sticky lg:top-0 lg:z-20"
+                className="cs-pool-filters mb-3 rounded-xl border border-neutral-700 bg-neutral-900 p-3"
       >
         <div className="flex flex-wrap gap-3 items-start justify-between">
           {/* Search by name or number */}

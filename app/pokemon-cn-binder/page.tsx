@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import PageHeading from "../components/screening/PageHeading";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CARDS, SETS, findBinderCards, type CnCard, type Line } from "../lib/chinaBinder/cards";
 import type { Direction, Sale, Trend } from "../lib/chinaBinder/market";
@@ -283,14 +283,17 @@ export default function ChinaBinderPage() {
   const set = card ? SETS[card.set] : null;
 
   return (
-    <div className="cnb-wrap">
-      <Link href="/explore" className="cnb-back">← Clear &amp; Sweet</Link>
-      <header className="cnb-head">
-        <div className="cnb-eyebrow">Simplified Chinese · 简体中文 · art not printed in English or Japanese</div>
-        <h1>China-only <span>IR &amp; SIR</span> binder</h1>
-        <p className="cnb-lede">
-          Browse {CARDS.length} illustrations exclusive to the Simplified Chinese TCG, from Gem Packs to the 151C Pikachu cards. Open a card for its artist, price sources and 14-day changes.
-        </p>
+    <main className="cnb-wrap">
+      <div className="cnb-head">
+        <PageHeading
+          poster="binder"
+          kicker="Simplified Chinese · 简体中文 · art not printed in English or Japanese"
+          title={<>China-only <i>IR &amp; SIR</i> binder</>}
+        >
+          <p className="cs-intro">
+            Browse {CARDS.length} illustrations exclusive to the Simplified Chinese TCG, from Gem Packs to the 151C Pikachu cards. Open a card for its artist, price sources and 14-day changes.
+          </p>
+        </PageHeading>
         <div className="cnb-legend">
           <span><b>RAW · SOLD</b> ungraded, from eBay sales</span>
           <span><b>ASK</b> live eBay listings</span>
@@ -324,7 +327,7 @@ export default function ChinaBinderPage() {
             }}>Retry prices</button>
           )}
         </div>
-      </header>
+      </div>
 
       <main aria-label="Binder pages" style={{ display: "flex", flexDirection: "column", gap: 26 }}>
         {!view.length && (
@@ -446,6 +449,6 @@ export default function ChinaBinderPage() {
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 }
