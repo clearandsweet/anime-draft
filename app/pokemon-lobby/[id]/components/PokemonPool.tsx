@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from "react";
+import Image from "next/image";
+import { usePoolWindow } from "../../../components/usePoolWindow";
 import { Character } from "../../../api/lobby/logic";
 import { DraftPoolStatus } from "../../../components/DraftPoolStatus";
 import { ScoutCoveragePanel } from "../../../components/ScoutCoveragePanel";
@@ -98,6 +100,8 @@ export function PokemonPool({
     filteredPool,
     scoutSlotPlans,
   ]);
+
+  const { shown, more } = usePoolWindow(visiblePool, filters, showShortlistOnly, activeFocusedScoutSlotName);
 
   return (
     <section className="flex flex-col bg-neutral-900/0">
@@ -207,7 +211,7 @@ export function PokemonPool({
           </div>
 
           <div className="text-[10px] text-neutral-500 leading-tight self-end">
-            {visiblePool.length} shown
+            {visiblePool.length} matches
             <br />
             {pokemon.length} total loaded
           </div>
@@ -215,7 +219,7 @@ export function PokemonPool({
       </div>
 
       <div className="grid grid-cols-1 gap-3 pr-1 md:grid-cols-2 lg:max-h-[70vh] lg:overflow-y-auto">
-        {visiblePool.map((p, idx) => {
+        {shown.map((p, idx) => {
           const isShortlisted = shortlistedIds.has(p.id);
           const priorityIndex = shortlistOrder.indexOf(p.id);
           const plannedSlotName = scoutSlotPlans[p.id] ?? "";
@@ -229,7 +233,7 @@ export function PokemonPool({
                 isShortlisted ? "border-amber-500/60" : "border-neutral-700"
               }`}
             >
-            <img
+            <Image unoptimized width={160} height={160}
               src={p.image.large}
               alt={p.name.full}
               className="w-20 h-20 object-contain rounded bg-neutral-950"
@@ -383,6 +387,7 @@ export function PokemonPool({
           </div>
         )}
       </div>
+      {more}
     </section>
   );
 }

@@ -20,6 +20,7 @@ export async function POST(
         result = setCategoryMode(s, meName, mode);
     });
 
+    if (state instanceof Response) return state;
     if (!result.ok) {
         return NextResponse.json(result, { status: 400 });
     }

@@ -1,7 +1,7 @@
 const MANAGEMENT_KEY_PREFIX = "clearandsweet:lobby-management:";
 
 function storageKey(lobbyId: string) {
-  return `${MANAGEMENT_KEY_PREFIX}${lobbyId}`;
+  return `${MANAGEMENT_KEY_PREFIX}${lobbyId === "34-live" ? "34" : lobbyId}`;
 }
 
 export function rememberLobbyManagementKey(lobbyId: string, manageKey: string) {

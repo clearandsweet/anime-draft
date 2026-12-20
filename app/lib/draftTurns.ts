@@ -15,7 +15,8 @@ export function getUpcomingDraftTurns(
   playerCount: number,
   currentPlayerIndex: number,
   currentRound: number,
-  limit = 4
+  limit = 4,
+  openAfterTurn?: readonly number[]
 ): DraftTurnPosition[] {
   if (playerCount < 1 || limit < 1) return [];
 
@@ -23,7 +24,12 @@ export function getUpcomingDraftTurns(
   let round = Math.max(1, currentRound);
   const turns: DraftTurnPosition[] = [];
 
-  for (let step = 0; step < limit; step += 1) {
+  const remaining = openAfterTurn && Array.from({ length: playerCount }, (_, i) =>
+    Math.max(0, openAfterTurn[i] ?? 0)
+  );
+  const count = remaining ? Math.min(limit, remaining.reduce((a, b) => a + b, 0)) : limit;
+  // Once a turn has been skipped, some boards may fill before the others.
+  while (turns.length < count) {
     const movingForward = round % 2 === 1;
     const reachedEdge =
       (movingForward && playerIndex === playerCount - 1) ||
@@ -35,6 +41,10 @@ export function getUpcomingDraftTurns(
       playerIndex += movingForward ? 1 : -1;
     }
 
+    if (remaining) {
+      if (!remaining[playerIndex]) continue;
+      remaining[playerIndex]--;
+    }
     turns.push({ playerIndex, round });
   }
 

@@ -29,6 +29,7 @@ export async function POST(
       result = setPlayerReady(lobby, playerName, ready);
     });
 
+    if (state instanceof Response) return state;
     if (!result.ok) {
       return NextResponse.json(
         { error: result.error || "Could not update readiness." },

@@ -1,3 +1,4 @@
+import { serializeWrites, writeJson } from "../localFiles";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
@@ -5,7 +6,7 @@ import {
   LobbyState,
   makeFreshLobby,
   recomputeDraftedIds,
-  finishDraft as finishDraftState,
+  type DraftPreset,
 } from "./logic";
 import { normalizeReadyPlayerIds } from "../../lib/draftReadiness";
 import { VotesState, VoteRecord, normalizeVotesState } from "./votesLogic";
@@ -27,6 +28,7 @@ type LobbyMeta = {
   lastPickAt: string | null;
   manageKeyHash?: string;
   draftType?: "anime" | "pokemon";
+  preset?: DraftPreset;
 };
 
 export type PublicLobbyMeta = Omit<LobbyMeta, "manageKeyHash">;
@@ -49,22 +51,20 @@ function lobbyPath(id: string) {
 
 async function ensureStorage() {
   await fs.mkdir(ROOT, { recursive: true });
-  try {
-    await fs.access(INDEX);
-  } catch {
-    const init: IndexFile = { nextId: 1, list: [] };
-    await fs.writeFile(INDEX, JSON.stringify(init, null, 2), "utf8");
-  }
 }
 
 async function readIndex(): Promise<IndexFile> {
   await ensureStorage();
-  const buf = await fs.readFile(INDEX, "utf8");
-  return JSON.parse(buf) as IndexFile;
+  try {
+    return JSON.parse(await fs.readFile(INDEX, "utf8")) as IndexFile;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { nextId: 1, list: [] };
+    throw error;
+  }
 }
 
 async function writeIndex(idx: IndexFile) {
-  await fs.writeFile(INDEX, JSON.stringify(idx, null, 2), "utf8");
+  await writeJson(INDEX, idx);
 }
 
 function votesPath(id: string) {
@@ -72,18 +72,15 @@ function votesPath(id: string) {
 }
 
 function computeStatus(state: LobbyState): "active" | "completed" {
-  if (state.completedAt) return "completed";
-  // completed when every slot is filled for every player
-  const allFilled = state.players.every((p) =>
-    Object.values(p.slots).every((v) => v !== null)
-  );
-  return allFilled ? "completed" : "active";
+  // A full board can still be undone until the host closes the draft.
+  return state.completedAt ? "completed" : "active";
 }
 
-export async function createLobby(opts?: {
+export const createLobby = serializeWrites(async function createLobby(opts?: {
   hostName?: string;
   targetPlayers?: number;
   draftType?: "anime" | "pokemon";
+  preset?: DraftPreset;
 }): Promise<{ id: string; state: LobbyState; manageKey: string }>
 {
   await cleanupStaleLobbies();
@@ -91,7 +88,7 @@ export async function createLobby(opts?: {
   const id = String(idx.nextId++);
   const now = new Date().toISOString();
   const manageKey = generateManageKey();
-  const state = makeFreshLobby(opts?.draftType ?? "anime");
+  const state = makeFreshLobby(opts?.draftType ?? "anime", opts?.preset);
   if (opts?.targetPlayers && [2,4,8,12].includes(opts.targetPlayers)) {
     state.targetPlayers = opts.targetPlayers;
   }
@@ -109,14 +106,15 @@ export async function createLobby(opts?: {
     lastPickAt: null,
     manageKeyHash: hashManageKey(manageKey),
     draftType: state.draftType,
+    preset: state.preset,
   };
   idx.list.push(meta);
+  await writeJson(lobbyPath(id), state);
   await writeIndex(idx);
-  await fs.writeFile(lobbyPath(id), JSON.stringify(state, null, 2), "utf8");
   return { id, state, manageKey };
-}
+});
 
-export async function loadLobby(id: string): Promise<LobbyState> {
+export async function loadLobbyIfExists(id: string): Promise<LobbyState | null> {
   await ensureStorage();
   const p = lobbyPath(id);
   try {
@@ -131,47 +129,36 @@ export async function loadLobby(id: string): Promise<LobbyState> {
     if (state.completedAt === undefined) state.completedAt = null;
     if (state.orderShuffled === undefined) state.orderShuffled = false;
     if (!state.draftType) state.draftType = "anime";
+    state.version ??= 0;
+    state.preset ??= "classic";
     return state;
-  } catch {
-    // If not found (e.g., another instance handled creation), start a fresh lobby
-    const fresh = makeFreshLobby();
-    return fresh;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
   }
 }
 
-export async function saveLobby(id: string, state: LobbyState) {
-  // keep computed fields fresh
-  recomputeDraftedIds(state);
-  await fs.writeFile(lobbyPath(id), JSON.stringify(state, null, 2), "utf8");
-
+export const saveLobby = serializeWrites(async function saveLobby(id: string, state: LobbyState, expectedVersion: number) {
+  const current = await loadLobbyIfExists(id);
   const idx = await readIndex();
-  let meta = idx.list.find((m) => m.id === id);
-  const now = new Date().toISOString();
-  if (!meta) {
-    // Ensure an index entry exists even if this instance didn't create it
-    meta = {
-      id,
-      createdAt: now,
-      updatedAt: now,
-      hostName: state.hostName,
-      status: computeStatus(state),
-      playersCount: state.players.length,
-      lastPickAt: state.lastPick ? now : null,
-    };
-    idx.list.push(meta);
-  } else {
-    meta.updatedAt = now;
-    meta.hostName = state.hostName;
-    meta.status = computeStatus(state);
-    meta.playersCount = state.players.length;
-    meta.lastPickAt = state.lastPick ? now : meta.lastPickAt;
-    meta.draftType = state.draftType ?? meta.draftType ?? "anime";
+  const meta = idx.list.find((m) => m.id === id);
+  if (!meta || !current || current.version !== expectedVersion) {
+    throw new Error("Optimistic lock failed: This draft changed.");
   }
+  recomputeDraftedIds(state);
+  await writeJson(lobbyPath(id), state);
+  const now = new Date().toISOString();
+  meta.updatedAt = now;
+  meta.hostName = state.hostName;
+  meta.status = computeStatus(state);
+  meta.playersCount = state.players.length;
+  meta.lastPickAt = state.lastPick ? now : meta.lastPickAt;
+  meta.draftType = state.draftType;
+  meta.preset = state.preset;
   await writeIndex(idx);
-}
+});
 
 export async function listLobbies(filter?: { status?: "active" | "completed"; draftType?: "anime" | "pokemon" }) {
-  await cleanupStaleLobbies();
   const idx = await readIndex();
   let list = filter?.status
     ? idx.list.filter((m) => m.status === filter.status)
@@ -180,8 +167,8 @@ export async function listLobbies(filter?: { status?: "active" | "completed"; dr
     list = list.filter((m) => (m.draftType ?? "anime") === filter.draftType);
   }
   // newest first
-  return [...list]
-    .sort((a, b) => (a.id < b.id ? 1 : -1))
+  return list.filter(meta => !shouldDeleteStaleEmptyLobby(meta))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .map((meta) => ({
       id: meta.id,
       createdAt: meta.createdAt,
@@ -191,6 +178,7 @@ export async function listLobbies(filter?: { status?: "active" | "completed"; dr
       playersCount: meta.playersCount,
       lastPickAt: meta.lastPickAt,
       draftType: meta.draftType ?? "anime",
+      preset: meta.preset ?? "classic",
     }));
 }
 
@@ -200,17 +188,18 @@ export async function getVotesState(id: string): Promise<VotesState> {
     const buf = await fs.readFile(votesPath(id), "utf8");
     const parsed = JSON.parse(buf) as VotesState;
     return normalizeVotesState(parsed);
-  } catch {
-    return normalizeVotesState(null);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return normalizeVotesState(null);
+    throw error;
   }
 }
 
-export async function saveVotesState(id: string, state: VotesState) {
+async function saveVotesState(id: string, state: VotesState) {
   await ensureStorage();
-  await fs.writeFile(votesPath(id), JSON.stringify(state, null, 2), "utf8");
+  await writeJson(votesPath(id), state);
 }
 
-export async function recordVote(
+export const recordVote = serializeWrites(async function recordVote(
   id: string,
   record: VoteRecord
 ): Promise<{ ok: boolean; already?: boolean; error?: string }> {
@@ -221,16 +210,16 @@ export async function recordVote(
   state.records.push(record);
   await saveVotesState(id, state);
   return { ok: true };
-}
+});
 
-export async function deleteLobby(id: string) {
+export const deleteLobby = serializeWrites(async function deleteLobby(id: string) {
   await ensureStorage();
-  try { await fs.unlink(lobbyPath(id)); } catch {}
-  try { await fs.unlink(votesPath(id)); } catch {}
+  await fs.rm(lobbyPath(id), { force: true });
+  await fs.rm(votesPath(id), { force: true });
   const idx = await readIndex();
   idx.list = idx.list.filter((m) => m.id !== id);
   await writeIndex(idx);
-}
+});
 
 export async function authorizeLobbyDelete(id: string, manageKey: string) {
   const idx = await readIndex();
@@ -243,24 +232,6 @@ export async function authorizeLobbyDelete(id: string, manageKey: string) {
   );
 }
 
-export async function finishLobby(id: string, requesterName: string) {
-  let result: { ok: boolean; error?: string } = { ok: true };
-  const state = await withLobby(id, async (state) => {
-    result = finishDraftState(state, requesterName);
-  });
-  return { state, result };
-}
-
-export async function withLobby(
-  id: string,
-  mutate: (state: LobbyState) => void | Promise<void>
-): Promise<LobbyState> {
-  const state = await loadLobby(id);
-  await mutate(state);
-  await saveLobby(id, state);
-  return state;
-}
-
 async function cleanupStaleLobbies() {
   const idx = await readIndex();
   const now = Date.now();
@@ -270,26 +241,14 @@ async function cleanupStaleLobbies() {
 
   if (!stale.length) return;
 
+  const staleSet = new Set<string>();
   for (const meta of stale) {
-    try {
-      await fs.unlink(lobbyPath(meta.id));
-    } catch {}
-    try {
-      await fs.unlink(votesPath(meta.id));
-    } catch {}
+    const state = await loadLobbyIfExists(meta.id);
+    if (state?.completedAt || state?.players.length || state?.history.length) continue;
+    if ((await getVotesState(meta.id)).records.length) continue;
+    await fs.rm(lobbyPath(meta.id), { force: true });
+    staleSet.add(meta.id);
   }
-
-  const staleSet = new Set(stale.map((m) => m.id));
   idx.list = idx.list.filter((m) => !staleSet.has(m.id));
   await writeIndex(idx);
 }
-
-
-
-
-
-
-
-
-
-

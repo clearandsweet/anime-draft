@@ -1,7 +1,7 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { NextResponse } from "next/server";
 import { getSavedBroadcast, saveBroadcast } from "../broadcasts";
-import { loadLobbyIfExists } from "../../lobby/kv";
+import { isArchive, loadLobbyIfExists } from "../../lobby/kv";
 import { getRuntimeGoogleApiKey } from "../../runtimeStorage";
 
 function getGoogleApiKey() {
@@ -16,7 +16,7 @@ function normalizeRequestValues(lobbyIdValue: unknown, competitionValue: unknown
       : "";
   const numericId = Number(lobbyId);
   const validLobbyId =
-    Number.isSafeInteger(numericId) && numericId > 0 ? lobbyId : "";
+    !isArchive(lobbyId) && (lobbyId === "34-live" || (/^[1-9]\d*$/.test(lobbyId) && Number.isSafeInteger(numericId))) ? lobbyId : "";
   return { lobbyId: validLobbyId, competition };
 }
 

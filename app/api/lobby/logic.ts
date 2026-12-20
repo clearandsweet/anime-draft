@@ -11,6 +11,7 @@ import {
 } from "../../lib/lobbyPlayers";
 import { setLobbyPlayerReady } from "../../lib/draftReadiness";
 import { rerollLobbyCategory } from "../../lib/draftCategories";
+import { getUpcomingDraftTurns, getOpenSlotNames } from "../../lib/draftTurns";
 import { getDraftLaunchOrder } from "../../lib/draftOrder";
 import {
   matchesDraftUndoExpectation,
@@ -22,7 +23,8 @@ export type Character = {
   name: { full: string; native: string };
   gender: string;
   image: { large: string };
-  favourites: number;
+  // A reconstructed board can have the original total without per-pick counts.
+  favourites?: number;
 };
 
 export type Player = {
@@ -44,6 +46,7 @@ export type HistoryEntry = {
 export type DraftPreset = "classic" | "blitz" | "chaos";
 
 export type LobbyState = {
+  archiveTitle?: string;
   players: Player[];
   round: number;
   currentPlayerIndex: number;
@@ -191,10 +194,10 @@ export function isHost(state: LobbyState, name: string | null | undefined): bool
 }
 
 export function join(state: LobbyState, name: string): { ok: boolean; error?: string } {
-  const trimmed = name.trim();
+  const trimmed = typeof name === "string" ? name.trim() : "";
   if (!trimmed) return { ok: false, error: "Name required." };
 
-  if (state.draftActive) {
+  if (state.startedAt || state.draftActive || state.completedAt) {
     const already = state.players.find((p) => p.name.toLowerCase() === trimmed.toLowerCase());
     if (already) return { ok: true };
     return { ok: false, error: "Draft already started." };
@@ -298,7 +301,7 @@ export function setTarget(state: LobbyState, requesterName: string, newTarget: n
 
 export function start(state: LobbyState, requesterName: string) {
   if (!isHost(state, requesterName)) return { ok: false, error: "Only host can start the draft." };
-  if (state.draftActive) return { ok: false, error: "Draft already started." };
+  if (state.startedAt || state.draftActive || state.completedAt) return { ok: false, error: "Draft already started." };
   if (state.players.length < 1)
     return { ok: false, error: "Need at least 1 player to start." };
 
@@ -324,13 +327,19 @@ export function pick(
   if (!state.draftActive) return { ok: false, error: "Draft has not started." };
   if (state.isPaused) return { ok: false, error: "Draft is paused." };
   const { actingName, slotName, chosen } = args;
+  if (typeof actingName !== "string" || typeof slotName !== "string" ||
+      !Number.isSafeInteger(chosen?.id) || chosen.id < 1 || typeof chosen.name?.full !== "string" ||
+      !chosen.name.full.trim() || typeof chosen.image?.large !== "string" ||
+      (chosen.favourites !== undefined && (!Number.isFinite(chosen.favourites) || chosen.favourites < 0))) {
+    return { ok: false, error: "Invalid pick. Choose a candidate from the pool or search results." };
+  }
   const actingLower = actingName.trim().toLowerCase();
   const curIndex = state.currentPlayerIndex;
   const roundBeforePick = state.round;
   const drafter = state.players[curIndex];
   if (!drafter || drafter.name.toLowerCase() !== actingLower)
     return { ok: false, error: "It's not your turn." };
-  if (!(slotName in drafter.slots)) return { ok: false, error: "Invalid slot." };
+  if (!Object.hasOwn(drafter.slots, slotName)) return { ok: false, error: "Invalid slot." };
   if (drafter.slots[slotName]) return { ok: false, error: "That slot is already filled." };
   if (state.draftedIds.includes(chosen.id)) return { ok: false, error: "That character is already taken." };
 
@@ -362,6 +371,7 @@ export function undo(
   expectation?: DraftUndoExpectation
 ) {
   if (!isHost(state, requesterName)) return { ok: false, error: "Only host can undo." };
+  if (state.completedAt) return { ok: false, error: "This draft is closed." };
   if (!state.history.length) return { ok: false, error: "Nothing to undo." };
   if (
     expectation &&
@@ -419,15 +429,8 @@ export function tick(state: LobbyState) {
 
   const secondsPassed = Math.floor(deltaMs / 1000);
 
-  // Only tick if at least 1 second passed
-  if (secondsPassed >= 1) {
-    state.timerSeconds -= secondsPassed;
-    // Advance lastTickAt by the exact seconds consumed to keep alignment, 
-    // or just set to now. Setting to now is safer against drift if we process slowly.
-    // But setting to (lastTickAt + secondsPassed * 1000) is more precise.
-    // Let's just set to now to be robust against clock jumps.
-    state.lastTickAt = now;
-  }
+  state.timerSeconds -= secondsPassed;
+  state.lastTickAt += secondsPassed * 1000;
 
   if (state.timerSeconds <= 0) {
     state.timerSeconds = 0;
@@ -435,23 +438,16 @@ export function tick(state: LobbyState) {
   }
 }
 
-export function isRoundForward(r: number) {
-  return r % 2 === 1; // odd rounds go forward
-}
-
 export function advanceSnakeTurn(state: LobbyState) {
+  const [next] = getUpcomingDraftTurns(
+    state.players.length, state.currentPlayerIndex, state.round, 1,
+    state.players.map(player => getOpenSlotNames(player.slots).length)
+  );
+  if (!next) return;
   state.timerSeconds = state.timerDuration;
-  state.lastTickAt = Date.now(); // [NEW]
-  const n = state.players.length;
-  const forward = isRoundForward(state.round);
-  const atEndForward = forward && state.currentPlayerIndex === n - 1;
-  const atEndBackward = !forward && state.currentPlayerIndex === 0;
-  if (atEndForward || atEndBackward) {
-    state.round += 1;
-    state.currentPlayerIndex = forward ? n - 1 : 0;
-  } else {
-    state.currentPlayerIndex = forward ? state.currentPlayerIndex + 1 : state.currentPlayerIndex - 1;
-  }
+  state.lastTickAt = Date.now();
+  state.round = next.round;
+  state.currentPlayerIndex = next.playerIndex;
 }
 
 export function rewindSnakeTurnTo(state: LobbyState, playerIndex: number) {
@@ -469,6 +465,7 @@ export function doAutopick(state: LobbyState) {
     state.draftActive = false;
     state.timerSeconds = 0;
     state.currentPlayerIndex = 0;
+    state.version += 1;
     return;
   }
   advanceSnakeTurn(state);

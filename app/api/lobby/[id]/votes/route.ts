@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
-import { loadLobby, getVotesState, recordVote, summarizeVotesFor } from "../../../lobby/kv";
-import { getRequiredVoteSelections } from "../../../lobby/votesLogic";
+import { loadLobbyIfExists, getVotesState, recordVote, isArchive } from "../../../lobby/kv";
+import { recordedStandings } from "../../../lobby/archive34";
+import { getRequiredVoteSelections, tallyVotes } from "../../../lobby/votesLogic";
 import { randomUUID, createHash } from "crypto";
 
 function getClientIp(req: NextRequest): string {
@@ -14,11 +15,11 @@ function getClientIp(req: NextRequest): string {
   return "unknown";
 }
 
-function buildFingerprintSource(req: NextRequest): string {
+function buildFingerprintSource(req: NextRequest, id: string): string {
   const ip = getClientIp(req);
   const userAgent = req.headers.get("user-agent") ?? "";
   const acceptLanguage = req.headers.get("accept-language") ?? "";
-  const forwardedHost = req.headers.get("x-forwarded-host") ?? "";
+  const forwardedHost = isArchive(id) ? "archive-2025-34" : req.headers.get("x-forwarded-host") ?? "";
   return [ip, userAgent, acceptLanguage, forwardedHost].join("|");
 }
 
@@ -32,20 +33,21 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const lobby = await loadLobby(id);
+    const lobby = await loadLobbyIfExists(id);
+    if (!lobby) return NextResponse.json({ error: "Draft room not found." }, { status: 404 });
     const playerIds = lobby.players.map((p) => p.id);
     const votesState = await getVotesState(id);
-    const summary = await summarizeVotesFor(id, playerIds);
-    const fingerprintHash = hashFingerprint(buildFingerprintSource(request));
+    const fingerprintHash = hashFingerprint(buildFingerprintSource(request, id));
     const already = votesState.records.some((r) => r.ipHash === fingerprintHash);
     return NextResponse.json(
       {
-        ballots: summary.ballots,
-        totals: already ? summary.totals : null,
+        ballots: votesState.records.length,
+        totals: already ? tallyVotes(votesState.records, playerIds).totals : null,
+        recordedStandings: already && isArchive(id) ? recordedStandings : undefined,
         alreadyVoted: already,
         resultsHidden: !already,
       },
-      { status: 200 }
+      { status: 200, headers: { "Cache-Control": "private, no-store" } }
     );
   } catch (err) {
     console.error("votes GET error:", err);
@@ -59,7 +61,8 @@ export async function POST(
 ) {
   try {
     const { id } = await params;
-    const lobby = await loadLobby(id);
+    const lobby = await loadLobbyIfExists(id);
+    if (!lobby) return NextResponse.json({ error: "Draft room not found." }, { status: 404 });
     if (!lobby.completedAt) {
       return NextResponse.json(
         { error: "Voting opens when the draft is complete." },
@@ -100,7 +103,7 @@ export async function POST(
         { status: 400 }
       );
     }
-    const fingerprintHash = hashFingerprint(buildFingerprintSource(request));
+    const fingerprintHash = hashFingerprint(buildFingerprintSource(request, id));
     const record = {
       id: randomUUID(),
       ipHash: fingerprintHash,
@@ -117,11 +120,12 @@ export async function POST(
         { status }
       );
     }
-    const summary = await summarizeVotesFor(id, Array.from(validIds));
+    const summary = tallyVotes((await getVotesState(id)).records, Array.from(validIds));
     return NextResponse.json(
       {
         ballots: summary.ballots,
         totals: summary.totals,
+        recordedStandings: isArchive(id) ? recordedStandings : undefined,
       },
       { status: 201 }
     );

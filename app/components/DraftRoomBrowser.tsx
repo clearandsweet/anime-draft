@@ -9,6 +9,7 @@ import type { DraftPreset } from "./DraftPresetPicker";
 
 export type LobbyMeta = {
   id: string;
+  archiveTitle?: string;
   createdAt: string;
   updatedAt: string;
   hostName: string | null;
@@ -65,7 +66,7 @@ function RoomCard({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h4 className="font-semibold text-white">Room #{lobby.id}</h4>
+            <h4 className="font-semibold text-white">{lobby.archiveTitle ? `#${lobby.id} · ${lobby.archiveTitle}` : `Room #${lobby.id}`}</h4>
             <span className="rounded-full border border-neutral-700 bg-neutral-900 px-2 py-0.5 text-[10px] uppercase tracking-wide text-neutral-300">
               {PRESET_LABELS[preset]}
             </span>
@@ -93,7 +94,7 @@ function RoomCard({
             Hosted by {lobby.hostName || "anonymous"} · {lobby.playersCount}{" "}
             {lobby.playersCount === 1 ? "player" : "players"}
           </p>
-          <p className="mt-1 text-[11px] text-neutral-600">
+          <p className="mt-1 text-[11px] text-neutral-400">
             Updated {formatDate(lobby.updatedAt)}
           </p>
         </div>
@@ -103,7 +104,7 @@ function RoomCard({
             href={completed ? `${basePath}/${lobby.id}/vote` : `${basePath}/${lobby.id}`}
             className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${primaryClass}`}
           >
-            {completed ? "Results" : "Enter room"}
+            {completed ? "Vote & results" : "Enter room"}
           </a>
           {completed && (
             <a
@@ -113,7 +114,7 @@ function RoomCard({
               Board
             </a>
           )}
-          {(owned || allowPasswordDelete) && (
+          {!lobby.archiveTitle && (owned || allowPasswordDelete) && (
             <button
               type="button"
               onClick={() => onDelete(lobby.id)}
@@ -195,7 +196,7 @@ export function DraftRoomBrowser({
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Room, host, format, or status"
+              placeholder="Room, title, host, format, or status"
               className={`mt-3 w-full rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm text-white outline-none transition placeholder:text-neutral-600 ${accentFocus}`}
             />
           </label>
@@ -295,8 +296,7 @@ export function DraftRoomBrowser({
                 History
               </h3>
               <p className="mt-2 max-w-sm text-xs text-neutral-500">
-                Scroll for older rooms. Unwanted rooms can be removed with the
-                deletion password.
+                Open a board to download it, or vote to see the standings.
               </p>
             </div>
             <span className="rounded-full bg-neutral-950 px-3 py-1 text-xs text-neutral-400">

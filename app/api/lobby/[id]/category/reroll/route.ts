@@ -30,6 +30,7 @@ export async function POST(
       result = rerollCategory(lobby, meName, slotName);
     });
 
+    if (state instanceof Response) return state;
     if (!result.ok) {
       return NextResponse.json(
         { error: result.error || "Could not reroll category." },

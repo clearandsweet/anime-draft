@@ -1,6 +1,8 @@
 ﻿"use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { colorStyleForColor } from "../../lib/colors";
 import { DraftTimer } from "./components/DraftTimer";
@@ -51,11 +53,15 @@ type Character = {
   favourites: number;
 };
 
-import { LobbyState } from "../../api/lobby/logic";
+import { LobbyLoading, useLobbySync } from "../../components/useLobbySync";
+import type { LobbyState } from "../../api/lobby/logic";
 
 export default function CharacterDraftApp() {
   const params = useParams<{ id: string }>();
-  const lobbyId = String(params.id);
+  return <DraftRoom key={params.id} lobbyId={String(params.id)} />;
+}
+
+function DraftRoom({ lobbyId }: { lobbyId: string }) {
 
   // local identity: user types their name locally
   const [meName, setMeName] = useState<string>("");
@@ -66,6 +72,9 @@ export default function CharacterDraftApp() {
   const [loadingChars, setLoadingChars] = useState<boolean>(true);
   const [poolError, setPoolError] = useState("");
   const [poolAttempt, setPoolAttempt] = useState(0);
+  const [pageLimit, setPageLimit] = useState(5);
+  const [poolComplete, setPoolComplete] = useState(false);
+  const nextPage = useRef(1);
 
   // search / gender filters
   const [filters, setFilters] = useState<{ searchText: string; gender: string }>(
@@ -150,6 +159,8 @@ export default function CharacterDraftApp() {
     draftType: "anime",
   });
 
+  const sync = useLobbySync(lobbyId, lobby, setLobby);
+  const loadPool = sync.ready && !lobby.completedAt;
   const currentPlayer = lobby.players[lobby.currentPlayerIndex] || null;
   const openSlotNames = currentPlayer
     ? getOpenSlotNames(currentPlayer.slots)
@@ -192,8 +203,8 @@ export default function CharacterDraftApp() {
     meName.trim().toLowerCase() === lobby.hostName.toLowerCase();
 
   const hasStarted = useMemo(
-    () => Boolean(lobby.startedAt || lobby.draftActive),
-    [lobby.startedAt, lobby.draftActive]
+    () => Boolean(lobby.startedAt || lobby.draftActive || lobby.completedAt),
+    [lobby.startedAt, lobby.draftActive, lobby.completedAt]
   );
 
   const isCompleted = useMemo(
@@ -284,6 +295,7 @@ export default function CharacterDraftApp() {
   }, [lobbyId]);
   // Load incrementally without skipping failed pages or retrying after unmount.
   useEffect(() => {
+    if (!loadPool) return;
     const controller = new AbortController();
     const { signal } = controller;
     const pause = (ms: number) => new Promise<void>((resolve) => {
@@ -293,10 +305,11 @@ export default function CharacterDraftApp() {
     });
     async function loadIncremental() {
       setPoolError("");
-      const byId = new Map<number, Character>();
-      let page = 1;
+      setLoadingChars(true);
+      let page = nextPage.current;
       let failures = 0;
-      while (!signal.aborted && page <= 200) {
+      while (!signal.aborted && page <= pageLimit) {
+        while (!signal.aborted && document.hidden) await pause(1000);
         while (!signal.aborted && deepSearchRunningRef.current) await pause(500);
         if (signal.aborted) break;
         try {
@@ -316,15 +329,18 @@ export default function CharacterDraftApp() {
           if (signal.aborted) break;
           failures = 0;
           setPoolError("");
-          for (const ch of data.characters as Character[]) byId.set(ch.id, ch);
+          const batch: Character[] = data.characters;
           setCharacters((previous) => {
             const combined = new Map(previous.map((ch) => [ch.id, ch]));
-            byId.forEach((ch) => combined.set(ch.id, ch));
+            for (const ch of batch) combined.set(ch.id, ch);
             return [...combined.values()].sort((a, b) => b.favourites - a.favourites);
           });
-          setLoadingChars(false);
-          if (!data.characters.length || data.hasNextPage === false) break;
-          page++;
+          nextPage.current = ++page;
+          if (!batch.length || data.hasNextPage === false || page > 200) {
+            setPoolComplete(true);
+            break;
+          }
+          if (page > pageLimit) break;
           // Leave headroom for name searches and ranking requests (30/min tier).
           await pause(2200);
         } catch {
@@ -339,26 +355,7 @@ export default function CharacterDraftApp() {
     }
     void loadIncremental();
     return () => controller.abort();
-  }, [poolAttempt]);
-
-  // poll lobby
-  useEffect(() => {
-    const id = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/lobby/${lobbyId}/state`, { cache: "no-store" });
-        if (!res.ok) return;
-        const data: LobbyState = await res.json();
-        setLobby((prev) => ({
-          ...prev,
-          ...data,
-          draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
-          startedAt: data.startedAt ?? prev.startedAt ?? null,
-          completedAt: data.completedAt ?? prev.completedAt ?? null,
-        }));
-      } catch { }
-    }, 1000);
-    return () => clearInterval(id);
-  }, [lobbyId]);
+  }, [poolAttempt, pageLimit, loadPool]);
 
   async function tryJoin() {
     const joinedName = meName.trim();
@@ -374,7 +371,7 @@ export default function CharacterDraftApp() {
       else {
         rememberLobbyIdentity(lobbyId, joinedName);
         setMeName(joinedName);
-        setLobby((prev) => ({
+        setLobby((prev) => data.version < prev.version ? prev : ({
           ...prev,
           ...data,
           draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
@@ -382,7 +379,7 @@ export default function CharacterDraftApp() {
           completedAt: data.completedAt ?? prev.completedAt ?? null,
         }));
       }
-    } catch { }
+    } catch { alert("Could not join the room. Please try again."); }
   }
 
   function useAnotherPlayer() {
@@ -407,7 +404,7 @@ export default function CharacterDraftApp() {
         alert(data.error || "Could not update your ready status.");
         return;
       }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev,
         ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
@@ -448,7 +445,7 @@ export default function CharacterDraftApp() {
         alert(data.error || "Could not remove that player.");
         return;
       }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev,
         ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
@@ -460,24 +457,6 @@ export default function CharacterDraftApp() {
     } finally {
       setRemovingPlayerId(null);
     }
-  }
-
-  async function setTargetPlayers(n: number) {
-    try {
-      const res = await fetch(`/api/lobby/${lobbyId}/target`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetPlayers: n, meName: meName.trim() }),
-      });
-      const data = await res.json();
-      if (res.ok) setLobby((prev) => ({
-        ...prev,
-        ...data,
-        draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
-        startedAt: data.startedAt ?? prev.startedAt ?? null,
-        completedAt: data.completedAt ?? prev.completedAt ?? null,
-      }));
-    } catch { }
   }
 
   async function setCategoryMode(mode: "default" | "random") {
@@ -496,7 +475,7 @@ export default function CharacterDraftApp() {
         alert(data.error || "Could not update the categories.");
         return;
       }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev,
         ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
@@ -525,7 +504,7 @@ export default function CharacterDraftApp() {
         alert(data.error || "Could not reroll that category.");
         return;
       }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev,
         ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
@@ -554,7 +533,7 @@ export default function CharacterDraftApp() {
         alert(data.error || "Could not shuffle draft order.");
         return;
       }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev,
         ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
@@ -578,7 +557,7 @@ export default function CharacterDraftApp() {
       });
       const data = await res.json();
       if (!res.ok) alert(data.error || "Cannot start draft");
-      else setLobby((prev) => ({
+      else setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev,
         ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
@@ -648,7 +627,7 @@ export default function CharacterDraftApp() {
       const data = await res.json();
       if (!res.ok) alert(data.error || "Failed to toggle pause");
       else {
-        setLobby((prev) => ({ ...prev, isPaused: data.isPaused, version: prev.version + 1 }));
+        setLobby((prev) => data.state.version < prev.version ? prev : data.state);
       }
     } catch {
       alert("Network error toggling pause");
@@ -678,7 +657,7 @@ export default function CharacterDraftApp() {
       });
       const data = await res.json();
       if (!res.ok) { alert(data.error || "Pick failed"); return; }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev,
         ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
@@ -706,7 +685,7 @@ export default function CharacterDraftApp() {
           error: data.error || "The last draft action could not be undone.",
         };
       }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev,
         ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
@@ -730,6 +709,7 @@ export default function CharacterDraftApp() {
     a.href = url;
     a.download = `lobby-${lobbyId}.json`;
     a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function handleCancelFinishPrompt() {
@@ -754,7 +734,7 @@ export default function CharacterDraftApp() {
         alert(data.error || "Unable to finish draft");
         return;
       }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev,
         ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
@@ -908,15 +888,12 @@ export default function CharacterDraftApp() {
     </div>
   ) : null;
 
-  if (loadingChars) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-neutral-900 text-neutral-400 text-lg">
-        <div className="w-8 h-8 rounded-full border-2 border-neutral-700 border-t-neutral-200 animate-spin" />
-        <div>Fetching character pool...</div>
-        <div className="text-xs text-neutral-600">(Pulling top pages from AniList)</div>
-      </div>
-    );
-  }
+  if (!sync.ready) return <LobbyLoading error={sync.error} />;
+  const connectionNotice = sync.offline ? (
+    <div role="status" className="p-2 text-center text-sm text-amber-200">
+      Reconnecting… The board and timer may be out of date.
+    </div>
+  ) : null;
 
   if (!hasStarted) {
     const joinedCount = lobby.players.length;
@@ -937,6 +914,7 @@ export default function CharacterDraftApp() {
             )}
           </div>
           {poolNotice}
+          {connectionNotice}
           <LobbyInvitePanel
             draftType="anime"
             lobbyId={lobbyId}
@@ -969,7 +947,7 @@ export default function CharacterDraftApp() {
                 <div className="text-xs uppercase text-neutral-500 font-semibold mb-2">Enter Your Name</div>
                 {!iAmJoined ? (
                   <>
-                    <input className="w-full bg-neutral-900 border border-neutral-700 rounded px-3 py-2 text-sm text-white" placeholder="e.g. Kira" value={meName} onChange={(e) => setMeName(e.target.value)} />
+                    <input className="w-full bg-neutral-900 border border-neutral-700 rounded px-3 py-2 text-sm text-white" aria-label="Your player name" maxLength={40} onKeyDown={(event) => { if (event.key === "Enter") void tryJoin(); }} placeholder="e.g. Kira" value={meName} onChange={(e) => setMeName(e.target.value)} />
                     <button onClick={tryJoin} className="mt-2 bg-neutral-800 border border-neutral-700 rounded px-3 py-2 text-sm hover:bg-neutral-700">Join Lobby</button>
                   </>
                 ) : (
@@ -1036,12 +1014,22 @@ export default function CharacterDraftApp() {
   }
 
   if (isCompleted) {
+    const pickNumbers = new Map(
+      (lobby.history ?? []).filter(entry => entry.slot !== "AUTO_SKIP")
+        .map((entry, index) => [entry.char.id, index + 1])
+    );
     const pollButtonLabel = pollCopied ? "Link Copied!" : "Copy Vote Link";
     return (
       <div className="min-h-screen bg-neutral-900 text-neutral-100 p-4 font-sans">
         <header className="max-w-6xl mx-auto flex flex-col gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-white text-center">Draft #{lobbyId} Complete</h1>
+            <h1 className="text-2xl font-bold text-white text-center">{lobby.archiveTitle || `Draft #${lobbyId} Complete`}</h1>
+            {lobby.archiveTitle && (
+              <div className="space-y-1 text-center text-sm">
+                <p className="text-emerald-300">Restored from the original recording · 8 boards · 80 picks</p>
+                <Link href="/lobby/34-live" className="text-neutral-300 underline">Looking for the newer room with this number?</Link>
+              </div>
+            )}
             <p className="text-center text-sm text-neutral-400 mt-1">
               {completedAtDisplay ? `Finished ${completedAtDisplay}` : "Finished just now"}
             </p>
@@ -1096,7 +1084,7 @@ export default function CharacterDraftApp() {
                     <div className="text-xs text-neutral-400">Popularity: {p.popularityTotal.toLocaleString()}</div>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                    {Object.entries(p.slots).map(([slotName, charValue], index) => {
+                    {Object.entries(p.slots).map(([slotName, charValue]) => {
                       const char = charValue as Character | null;
                       return (
                         <div
@@ -1108,7 +1096,7 @@ export default function CharacterDraftApp() {
                           </div>
                           <div className="aspect-[3/4] w-full bg-neutral-950 flex items-center justify-center relative z-20">
                             {char ? (
-                              <img src={char.image.large} alt={char.name.full} className="w-full h-full object-cover" />
+                              <Image unoptimized width={144} height={192} src={char.image.large} alt={char.name.full} className="w-full h-full object-cover" />
                             ) : (
                               <span className="text-[11px] text-neutral-600 px-2 text-center">Undrafted</span>
                             )}
@@ -1116,7 +1104,9 @@ export default function CharacterDraftApp() {
                           <div className="text-xs font-semibold text-neutral-200 text-center px-2 py-2 bg-neutral-900">
                             {char ? char.name.full : "No pick"}
                           </div>
-                          <div className="text-[10px] text-neutral-500 text-center pb-2">#{index + 1}</div>
+                          {char && pickNumbers.has(char.id) && (
+                            <div className="text-[10px] text-neutral-400 text-center pb-2">Pick #{pickNumbers.get(char.id)}</div>
+                          )}
                         </div>
                       );
                     })}
@@ -1171,6 +1161,7 @@ export default function CharacterDraftApp() {
       {/* Header */}
       <header className="border-b border-neutral-800 bg-neutral-950/80 backdrop-blur-md sticky top-0 z-30">
         {reconnectModal}
+        {connectionNotice}
         {canPromptFinish && !iAmHost && !lobby.completedAt && (
           <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-400/30 rounded px-3 py-2">
             Waiting for host {lobby.hostName ?? "(host)"} to finish the draft.
@@ -1245,6 +1236,16 @@ export default function CharacterDraftApp() {
           boardRefs={boardRefs}
         />
         {poolNotice}
+        {!poolError && !poolComplete && (
+          <div className="mb-3 flex flex-wrap items-center gap-3 text-xs text-neutral-300">
+            {loadingChars ? <span role="status">Loading characters…</span> : (
+              <button type="button" className="rounded-lg border border-neutral-600 px-3 py-2 hover:bg-neutral-800" onClick={() => setPageLimit(count => Math.min(count + 5, 200))}>
+                Load 250 more
+              </button>
+            )}
+            <span>Deep Cut Search looks beyond the loaded pool.</span>
+          </div>
+        )}
         <CharacterPool
           characters={characters}
           filteredPool={filteredLocalPool}
@@ -1463,7 +1464,7 @@ export default function CharacterDraftApp() {
             <p className="text-sm text-neutral-400 mb-6 uppercase tracking-wider font-semibold">From your current view</p>
 
             <div className="bg-neutral-950 border border-neutral-800 p-4 rounded-xl mb-6 flex flex-col items-center">
-              <img src={randomCharacter.image.large} alt={randomCharacter.name.full} className="w-32 h-44 object-cover rounded shadow-lg mb-3" />
+              <Image unoptimized width={144} height={192} src={randomCharacter.image.large} alt={randomCharacter.name.full} className="w-32 h-44 object-cover rounded shadow-lg mb-3" />
               <div className="text-lg font-bold text-white max-w-[300px]">{randomCharacter.name.full}</div>
               <div className="text-xs text-neutral-400">{randomCharacter.name.native}</div>
               <div className="text-xs text-neutral-500 mt-1">{randomCharacter.gender} • ❤ {randomCharacter.favourites.toLocaleString()}</div>

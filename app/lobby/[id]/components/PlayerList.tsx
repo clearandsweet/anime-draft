@@ -1,4 +1,5 @@
 import React from "react";
+import Image from "next/image";
 import { LobbyState, Character } from "../../../api/lobby/logic";
 import { colorStyleForColor } from "../../../lib/colors";
 
@@ -61,7 +62,7 @@ export function PlayerList({
                                         >
                                             {char ? (
                                                 <>
-                                                    <img
+                                                    <Image unoptimized width={144} height={192}
                                                         src={char.image.large}
                                                         alt={char.name.full}
                                                         className={`w-full h-full ${squareImages ? "object-contain" : "object-cover"}`}

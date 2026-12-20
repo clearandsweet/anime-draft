@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
-import { completeLobby } from "../../../lobby/kv";
+import { withLobby } from "../../../lobby/kv";
+import { finishDraft } from "../../../lobby/logic";
 
 export async function POST(
   request: NextRequest,
@@ -10,7 +11,11 @@ export async function POST(
     const { id } = await params;
     const body = await request.json().catch(() => ({}));
     const meName = (body?.meName as string | undefined) ?? "";
-    const { state, result } = await completeLobby(id, meName);
+    let result: { ok: boolean; error?: string } = { ok: true };
+    const state = await withLobby(id, (lobby) => {
+      result = finishDraft(lobby, meName);
+    });
+    if (state instanceof Response) return state;
     if (!result.ok) {
       return NextResponse.json(
         { error: result.error || "Unable to finish draft." },

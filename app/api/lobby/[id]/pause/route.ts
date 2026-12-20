@@ -15,9 +15,10 @@ export async function POST(
         result = togglePause(s, meName);
     });
 
+    if (state instanceof Response) return state;
     if (!result.ok) {
         return NextResponse.json({ error: result.error }, { status: 400 });
     }
 
-    return NextResponse.json({ success: true, isPaused: result.isPaused }, { status: 200 });
+    return NextResponse.json({ success: true, isPaused: result.isPaused, state }, { status: 200 });
 }

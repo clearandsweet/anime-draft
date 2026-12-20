@@ -3,7 +3,6 @@ import * as fsStore from "./fs";
 import {
   type DraftPreset,
   type LobbyState,
-  finishDraft,
   isDraftPreset,
   makeFreshLobby,
   recomputeDraftedIds,
@@ -12,7 +11,6 @@ import {
   type VoteRecord,
   type VotesState,
   normalizeVotesState,
-  tallyVotes,
 } from "./votesLogic";
 import {
   generateManageKey,
@@ -64,13 +62,8 @@ function hasKVEnv() {
 }
 
 function computeStatus(state: LobbyState): "active" | "completed" {
-  if (state.completedAt) return "completed";
-  const allFilled =
-    state.players.length > 0 &&
-    state.players.every((player) =>
-      Object.values(player.slots).every((slot) => slot !== null)
-    );
-  return allFilled ? "completed" : "active";
+  // A full board can still be undone until the host closes the draft.
+  return state.completedAt ? "completed" : "active";
 }
 
 function normalizeLobbyState(state: LobbyState): LobbyState {
@@ -93,23 +86,13 @@ function normalizeLobbyState(state: LobbyState): LobbyState {
   return state;
 }
 
-async function fsLobbyExists(id: string) {
-  const lobbies = await fsStore.listLobbies();
-  return lobbies.some((lobby) => lobby.id === id);
-}
-
 export async function createLobby(opts?: {
   hostName?: string;
   targetPlayers?: number;
   draftType?: "anime" | "pokemon";
   preset?: DraftPreset;
 }): Promise<{ id: string; state: LobbyState; manageKey: string }> {
-  if (!hasKVEnv()) {
-    const created = await fsStore.createLobby(opts);
-    created.state.preset = opts?.preset ?? "classic";
-    await fsStore.saveLobby(created.id, created.state);
-    return created;
-  }
+  if (!hasKVEnv()) return fsStore.createLobby(opts);
 
   await cleanupStaleLobbies();
   const id = String(await kv.incr(NEXT_ID_KEY));
@@ -147,18 +130,10 @@ export async function createLobby(opts?: {
   return { id, state, manageKey };
 }
 
-export async function loadLobby(id: string): Promise<LobbyState> {
-  if (!hasKVEnv()) return fsStore.loadLobby(id);
-  const state = await kv.get<LobbyState>(stateKey(id));
-  return state ? normalizeLobbyState(state) : makeFreshLobby();
-}
-
 export async function loadLobbyIfExists(
   id: string
 ): Promise<LobbyState | null> {
-  if (!hasKVEnv()) {
-    return (await fsLobbyExists(id)) ? fsStore.loadLobby(id) : null;
-  }
+  if (!hasKVEnv()) return fsStore.loadLobbyIfExists(id);
   const state = await kv.get<LobbyState>(stateKey(id));
   return state ? normalizeLobbyState(state) : null;
 }
@@ -166,23 +141,9 @@ export async function loadLobbyIfExists(
 export async function saveLobby(
   id: string,
   state: LobbyState,
-  expectedVersion?: number
+  expectedVersion: number
 ) {
-  if (!hasKVEnv()) return fsStore.saveLobby(id, state);
-
-  const current = await kv.get<LobbyState>(stateKey(id));
-  if (
-    expectedVersion !== undefined &&
-    current &&
-    current.version !== expectedVersion
-  ) {
-    throw new Error(
-      "Optimistic lock failed: Data has changed since you loaded it."
-    );
-  }
-  if (expectedVersion !== undefined && state.version <= expectedVersion) {
-    state.version = expectedVersion + 1;
-  }
+  if (!hasKVEnv()) return fsStore.saveLobby(id, state, expectedVersion);
 
   recomputeDraftedIds(state);
   const now = new Date().toISOString();
@@ -200,23 +161,27 @@ export async function saveLobby(
     preset: isDraftPreset(state.preset) ? state.preset : "classic",
   };
 
-  await Promise.all([
-    kv.set(stateKey(id), state),
-    kv.set(metaKey(id), meta),
-    kv.zadd(INDEX_KEY, { score: Date.now(), member: id }),
-  ]);
+  // A version check followed by a separate SET can overwrite a newer pick
+  // or resurrect a deleted room. Commit state and discovery metadata together.
+  const saved = await kv.eval(
+    `local current = redis.call("GET", KEYS[1])
+     if not current or (cjson.decode(current).version or 0) ~= tonumber(ARGV[1]) then return 0 end
+     redis.call("SET", KEYS[1], ARGV[2])
+     redis.call("SET", KEYS[2], ARGV[3])
+     redis.call("ZADD", KEYS[3], ARGV[4], ARGV[5])
+     return 1`,
+    [stateKey(id), metaKey(id), INDEX_KEY],
+    [expectedVersion, JSON.stringify(state), JSON.stringify(meta), Date.now(), id]
+  );
+  if (saved !== 1) throw new Error("Optimistic lock failed: This draft changed.");
 }
 
 export async function listLobbies(filter?: {
   status?: "active" | "completed";
   draftType?: "anime" | "pokemon";
 }) {
-  if (!hasKVEnv()) {
-    const lobbies = await fsStore.listLobbies(filter);
-    return lobbies.map((lobby) => ({ ...lobby, preset: "classic" as const }));
-  }
+  if (!hasKVEnv()) return fsStore.listLobbies(filter);
 
-  await cleanupStaleLobbies();
   const ids = (await kv.zrange(INDEX_KEY, 0, -1, {
     rev: true,
   })) as string[];
@@ -225,8 +190,9 @@ export async function listLobbies(filter?: {
     ...ids.map((id) => metaKey(id))
   )) as (LobbyMeta | null)[];
 
+  const now = Date.now();
   let result = metas
-    .filter((meta): meta is LobbyMeta => Boolean(meta))
+    .filter((meta): meta is LobbyMeta => meta !== null && !shouldDeleteStaleEmptyLobby(meta, now))
     .map(
       (meta): PublicLobbyMeta => ({
         id: meta.id,
@@ -265,28 +231,21 @@ export async function recordVote(
   }
   if (!hasKVEnv()) return fsStore.recordVote(id, record);
 
-  const current = await getVotesState(id);
-  if (current.records.some((entry) => entry.ipHash === record.ipHash)) {
-    return { ok: false, already: true, error: "Duplicate vote." };
-  }
-  current.records.push(record);
-  await kv.set(votesKey(id), current);
-  return { ok: true };
-}
-
-export async function summarizeVotesFor(id: string, playerIds: string[]) {
-  const state = await getVotesState(id);
-  const summary = tallyVotes(state.records, playerIds);
-  return { ...summary, records: state.records };
-}
-
-export async function completeLobby(id: string, requesterName: string) {
-  if (!hasKVEnv()) return fsStore.finishLobby(id, requesterName);
-  let result: { ok: boolean; error?: string } = { ok: true };
-  const state = await withLobby(id, (draftState) => {
-    result = finishDraft(draftState, requesterName);
-  });
-  return { state, result };
+  // Keep the original JSON shape for existing ballots. A separate GET/SET
+  // loses votes when two people submit at once.
+  const added = await kv.eval(
+    `local value = redis.call("GET", KEYS[1])
+     local votes = value and cjson.decode(value) or { records = {} }
+     for _, vote in ipairs(votes.records) do
+       if vote.ipHash == ARGV[1] then return 0 end
+     end
+     table.insert(votes.records, cjson.decode(ARGV[2]))
+     redis.call("SET", KEYS[1], cjson.encode(votes))
+     return 1`,
+    [votesKey(id)],
+    [record.ipHash, JSON.stringify(record)]
+  );
+  return added === 1 ? { ok: true } : { ok: false, already: true, error: "Duplicate vote." };
 }
 
 export async function deleteLobby(id: string) {
@@ -319,40 +278,24 @@ async function cleanupStaleLobbies() {
     ...ids.map((id) => metaKey(id))
   )) as (LobbyMeta | null)[];
   const now = Date.now();
-  const staleIds = metas.flatMap((meta) => {
-    if (!meta) return [];
-    return shouldDeleteStaleEmptyLobby(meta, now) ? [meta.id] : [];
-  });
-
-  await Promise.all(
-    staleIds.flatMap((id) => [
-      kv.del(stateKey(id)),
-      kv.del(metaKey(id)),
-      kv.del(votesKey(id)),
-      kv.zrem(INDEX_KEY, id),
-    ])
+  const stale = metas.filter((meta): meta is LobbyMeta =>
+    meta !== null && shouldDeleteStaleEmptyLobby(meta, now)
   );
-}
-
-export async function withLobby(
-  id: string,
-  mutate: (state: LobbyState) => void | Promise<void>
-): Promise<LobbyState> {
-  if (!hasKVEnv()) return fsStore.withLobby(id, mutate);
-
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const state = await loadLobby(id);
-    const versionBefore = state.version;
-    await mutate(state);
-    try {
-      await saveLobby(id, state, versionBefore);
-      return state;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (attempt === 0 && message.includes("Optimistic lock failed")) continue;
-      throw error;
-    }
-  }
-
-  throw new Error("Unable to update lobby.");
+  await Promise.all(stale.map(({ id, updatedAt }) =>
+    kv.eval(
+      `local meta = redis.call("GET", KEYS[1])
+       if not meta or cjson.decode(meta).updatedAt ~= ARGV[1] then return 0 end
+       local state = redis.call("GET", KEYS[2])
+       if state then
+         local game = cjson.decode(state)
+         if type(game.completedAt) == "string" or #(game.players or {}) > 0 or #(game.history or {}) > 0 then return 0 end
+       end
+       if redis.call("EXISTS", KEYS[3]) == 1 then return 0 end
+       redis.call("DEL", KEYS[1], KEYS[2])
+       redis.call("ZREM", KEYS[4], ARGV[2])
+       return 1`,
+      [metaKey(id), stateKey(id), votesKey(id), INDEX_KEY],
+      [updatedAt, id]
+    )
+  ));
 }

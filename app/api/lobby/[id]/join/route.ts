@@ -15,6 +15,7 @@ export async function POST(
       const r = join(s, name);
       result = r;
     });
+    if (state instanceof Response) return state;
     if (!result.ok) {
       return NextResponse.json(
         { error: result.error || "Join failed" },

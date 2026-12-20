@@ -18,6 +18,7 @@ export async function POST(
     const state = await withLobby(id, (s) => {
       result = pickFn(s, { actingName, slotName, chosen });
     });
+    if (state instanceof Response) return state;
     if (!result.ok) {
       return NextResponse.json(
         { error: result.error || "Pick failed." },

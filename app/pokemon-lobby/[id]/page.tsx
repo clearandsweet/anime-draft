@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
 import { useParams } from "next/navigation";
 import { colorStyleForColor } from "../../lib/colors";
 import { DraftTimer } from "../../lobby/[id]/components/DraftTimer";
@@ -42,7 +43,8 @@ import {
 } from "../../lib/draftShortlist";
 import { getDraftPickAvailability } from "../../lib/draftPickAvailability";
 
-import { LobbyState } from "../../api/lobby/logic";
+import { LobbyLoading, useLobbySync } from "../../components/useLobbySync";
+import type { LobbyState } from "../../api/lobby/logic";
 
 type Pokemon = {
   id: number;
@@ -54,14 +56,19 @@ type Pokemon = {
 
 export default function PokemonDraftApp() {
   const params = useParams<{ id: string }>();
-  const lobbyId = String(params.id);
+  return <DraftRoom key={params.id} lobbyId={String(params.id)} />;
+}
+
+function DraftRoom({ lobbyId }: { lobbyId: string }) {
 
   const [meName, setMeName] = useState<string>("");
   const [identityReady, setIdentityReady] = useState(false);
 
   // full Pokemon pool (loaded once from /api/pokemon)
   const [pokemon, setPokemon] = useState<Pokemon[]>([]);
-  const [loadingPokemon, setLoadingPokemon] = useState<boolean>(true);
+  const [loadingPokemon, setLoadingPokemon] = useState(true);
+  const [poolError, setPoolError] = useState("");
+  const [poolAttempt, setPoolAttempt] = useState(0);
 
   // filters for the pool
   const [filters, setFilters] = useState<PokemonFilters>({
@@ -142,6 +149,8 @@ export default function PokemonDraftApp() {
     draftType: "pokemon",
   });
 
+  const sync = useLobbySync(lobbyId, lobby, setLobby);
+  const loadPool = sync.ready && !lobby.completedAt;
   const currentPlayer = lobby.players[lobby.currentPlayerIndex] || null;
   const openSlotNames = currentPlayer
     ? getOpenSlotNames(currentPlayer.slots)
@@ -182,8 +191,8 @@ export default function PokemonDraftApp() {
     meName.trim().toLowerCase() === lobby.hostName.toLowerCase();
 
   const hasStarted = useMemo(
-    () => Boolean(lobby.startedAt || lobby.draftActive),
-    [lobby.startedAt, lobby.draftActive]
+    () => Boolean(lobby.startedAt || lobby.draftActive || lobby.completedAt),
+    [lobby.startedAt, lobby.draftActive, lobby.completedAt]
   );
 
   const isCompleted = useMemo(
@@ -265,48 +274,33 @@ export default function PokemonDraftApp() {
     setPollLink(`${window.location.origin}/pokemon-lobby/${lobbyId}/vote`);
   }, [lobbyId]);
 
-  // Load full Pokemon list once — PokeAPI via our proxy
   useEffect(() => {
-    let active = true;
+    if (!loadPool) return;
+    const controller = new AbortController();
     async function loadPokemon() {
       setLoadingPokemon(true);
+      setPoolError("");
       try {
-        const res = await fetch("/api/pokemon", { cache: "no-store" });
-        if (!res.ok) {
-          console.error("Pokemon API error:", res.status);
-          return;
-        }
+        const res = await fetch("/api/pokemon", { signal: controller.signal });
         const data = await res.json();
-        if (active && Array.isArray(data.pokemon)) {
-          setPokemon(data.pokemon);
-        }
-      } catch (e) {
-        console.error("Failed to load Pokemon:", e);
+        if (!res.ok || !data.pokemon?.length) throw new Error("Empty Pokédex");
+        if (!controller.signal.aborted) setPokemon(data.pokemon);
+      } catch {
+        if (!controller.signal.aborted) setPoolError("Couldn’t load the pool. Pokédex Search is still available during play.");
       } finally {
-        if (active) setLoadingPokemon(false);
+        if (!controller.signal.aborted) setLoadingPokemon(false);
       }
     }
-    loadPokemon();
-    return () => { active = false; };
-  }, []);
+    void loadPokemon();
+    return () => controller.abort();
+  }, [loadPool, poolAttempt]);
 
-  // Poll lobby state
-  useEffect(() => {
-    const id = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/lobby/${lobbyId}/state`, { cache: "no-store" });
-        if (!res.ok) return;
-        const data: LobbyState = await res.json();
-        setLobby((prev) => ({
-          ...prev, ...data,
-          draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
-          startedAt: data.startedAt ?? prev.startedAt ?? null,
-          completedAt: data.completedAt ?? prev.completedAt ?? null,
-        }));
-      } catch {}
-    }, 1000);
-    return () => clearInterval(id);
-  }, [lobbyId]);
+  const poolNotice = poolError ? (
+    <div className="pool-warning" role="status">
+      {poolError}
+      <button type="button" onClick={() => setPoolAttempt(attempt => attempt + 1)}>Retry</button>
+    </div>
+  ) : null;
 
   async function tryJoin() {
     const joinedName = meName.trim();
@@ -322,14 +316,14 @@ export default function PokemonDraftApp() {
       else {
         rememberLobbyIdentity(lobbyId, joinedName);
         setMeName(joinedName);
-        setLobby((prev) => ({
+        setLobby((prev) => data.version < prev.version ? prev : ({
           ...prev, ...data,
           draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
           startedAt: data.startedAt ?? prev.startedAt ?? null,
           completedAt: data.completedAt ?? prev.completedAt ?? null,
         }));
       }
-    } catch {}
+    } catch { alert("Could not join the room. Please try again."); }
   }
 
   function useAnotherPlayer() {
@@ -354,7 +348,7 @@ export default function PokemonDraftApp() {
         alert(data.error || "Could not update your ready status.");
         return;
       }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev,
         ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
@@ -395,7 +389,7 @@ export default function PokemonDraftApp() {
         alert(data.error || "Could not remove that player.");
         return;
       }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev,
         ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
@@ -425,7 +419,7 @@ export default function PokemonDraftApp() {
         alert(data.error || "Could not update the categories.");
         return;
       }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev, ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
         readyPlayerIds: data.readyPlayerIds ?? prev.readyPlayerIds ?? [],
@@ -453,7 +447,7 @@ export default function PokemonDraftApp() {
         alert(data.error || "Could not reroll that category.");
         return;
       }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev,
         ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
@@ -482,7 +476,7 @@ export default function PokemonDraftApp() {
         alert(data.error || "Could not shuffle draft order.");
         return;
       }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev,
         ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
@@ -506,7 +500,7 @@ export default function PokemonDraftApp() {
       });
       const data = await res.json();
       if (!res.ok) alert(data.error || "Cannot start draft");
-      else setLobby((prev) => ({
+      else setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev, ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
         startedAt: data.startedAt ?? prev.startedAt ?? null,
@@ -551,7 +545,7 @@ export default function PokemonDraftApp() {
       });
       const data = await res.json();
       if (!res.ok) alert(data.error || "Failed to toggle pause");
-      else setLobby((prev) => ({ ...prev, isPaused: data.isPaused, version: prev.version + 1 }));
+      else setLobby((prev) => data.state.version < prev.version ? prev : data.state);
     } catch {
       alert("Network error toggling pause");
     }
@@ -582,7 +576,7 @@ export default function PokemonDraftApp() {
       });
       const data = await res.json();
       if (!res.ok) { alert(data.error || "Pick failed"); return; }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev, ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
         startedAt: data.startedAt ?? prev.startedAt ?? null,
@@ -609,7 +603,7 @@ export default function PokemonDraftApp() {
           error: data.error || "The last draft action could not be undone.",
         };
       }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev, ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
         startedAt: data.startedAt ?? prev.startedAt ?? null,
@@ -631,6 +625,7 @@ export default function PokemonDraftApp() {
     a.href = url;
     a.download = `pokemon-draft-${lobbyId}.json`;
     a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function handleFinishDraft() {
@@ -645,7 +640,7 @@ export default function PokemonDraftApp() {
       });
       const data = await res.json();
       if (!res.ok) { alert(data.error || "Unable to finish draft"); return; }
-      setLobby((prev) => ({
+      setLobby((prev) => data.version < prev.version ? prev : ({
         ...prev, ...data,
         draftedIds: data.draftedIds ?? prev.draftedIds ?? [],
         startedAt: data.startedAt ?? prev.startedAt ?? null,
@@ -712,7 +707,7 @@ export default function PokemonDraftApp() {
 
       // Text search: name or Pokédex number
       if (filters.searchText) {
-        const q = filters.searchText.toLowerCase();
+        const q = filters.searchText.trim().toLowerCase().replace(/^#0*/, "");
         const matchesName = p.name.full.toLowerCase().includes(q);
         const matchesNumber = String(p.id).includes(q);
         if (!matchesName && !matchesNumber) return false;
@@ -807,15 +802,12 @@ export default function PokemonDraftApp() {
   }
 
   // ─── Loading screen ────────────────────────────────────────────────────────
-  if (loadingPokemon) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-neutral-900 text-neutral-400 text-lg">
-        <div className="w-8 h-8 rounded-full border-2 border-neutral-700 border-t-red-400 animate-spin" />
-        <div>Loading Pokémon...</div>
-        <div className="text-xs text-neutral-600">(Pulling all generations from PokéAPI)</div>
-      </div>
-    );
-  }
+  if (!sync.ready) return <LobbyLoading error={sync.error} pokemon />;
+  const connectionNotice = sync.offline ? (
+    <div role="status" className="p-2 text-center text-sm text-amber-200">
+      Reconnecting… The board and timer may be out of date.
+    </div>
+  ) : null;
 
   // ─── Pre-game lobby screen ─────────────────────────────────────────────────
   if (!hasStarted) {
@@ -839,6 +831,8 @@ export default function PokemonDraftApp() {
             )}
           </div>
 
+          {connectionNotice}
+          {poolNotice}
           <LobbyInvitePanel
             draftType="pokemon"
             lobbyId={lobbyId}
@@ -867,7 +861,7 @@ export default function PokemonDraftApp() {
               <div className="text-2xl font-bold text-white mb-1">{joinedCount} Joined</div>
               <div className="text-xs text-neutral-400">Waiting for host to start...</div>
               <div className="text-[11px] text-neutral-500 mt-2">
-                {pokemon.length} Pokémon loaded
+                {loadingPokemon ? "Loading Pokémon…" : `${pokemon.length} Pokémon loaded`}
               </div>
             </div>
           </div>
@@ -881,6 +875,8 @@ export default function PokemonDraftApp() {
                   <>
                     <input
                       className="w-full bg-neutral-900 border border-neutral-700 rounded px-3 py-2 text-sm text-white"
+                      aria-label="Your player name"
+                      maxLength={40}
                       placeholder="e.g. Ash"
                       value={meName}
                       onChange={(e) => setMeName(e.target.value)}
@@ -964,6 +960,10 @@ export default function PokemonDraftApp() {
 
   // ─── Completed screen ──────────────────────────────────────────────────────
   if (isCompleted) {
+    const pickNumbers = new Map(
+      (lobby.history ?? []).filter(entry => entry.slot !== "AUTO_SKIP")
+        .map((entry, index) => [entry.char.id, index + 1])
+    );
     const pollButtonLabel = pollCopied ? "Link Copied!" : "Copy Vote Link";
     return (
       <div className="min-h-screen bg-neutral-900 text-neutral-100 p-4 font-sans">
@@ -1021,10 +1021,10 @@ export default function PokemonDraftApp() {
                 >
                   <div className={`flex items-center justify-between border-b pb-2 ${col.border}`}>
                     <div className="text-lg font-bold text-white">{p.name}</div>
-                    <div className="text-xs text-neutral-400">BST Total: {p.popularityTotal.toLocaleString()}</div>
+                    <div className="text-xs text-neutral-400">Popularity: {p.popularityTotal.toLocaleString()}</div>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                    {Object.entries(p.slots).map(([slotName, charValue], index) => {
+                    {Object.entries(p.slots).map(([slotName, charValue]) => {
                       const mon = charValue as Pokemon | null;
                       return (
                         <div
@@ -1036,7 +1036,7 @@ export default function PokemonDraftApp() {
                           </div>
                           <div className="aspect-square w-full bg-neutral-950 flex items-center justify-center relative z-20 p-1">
                             {mon ? (
-                              <img
+                              <Image unoptimized width={160} height={160}
                                 src={mon.image.large}
                                 alt={mon.name.full}
                                 className="w-full h-full object-contain"
@@ -1053,7 +1053,9 @@ export default function PokemonDraftApp() {
                               {mon.name.native}
                             </div>
                           )}
-                          <div className="text-[10px] text-neutral-600 text-center pb-2">#{index + 1}</div>
+                          {mon && pickNumbers.has(mon.id) && (
+                            <div className="text-[10px] text-neutral-400 text-center pb-2">Pick #{pickNumbers.get(mon.id)}</div>
+                          )}
                         </div>
                       );
                     })}
@@ -1111,6 +1113,7 @@ export default function PokemonDraftApp() {
 
       {/* Header */}
       <header className="border-b border-neutral-800 bg-neutral-950/80 backdrop-blur-md sticky top-0 z-30">
+        {connectionNotice}
         {canPromptFinish && !iAmHost && !lobby.completedAt && (
           <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-400/30 rounded px-3 py-2">
             Waiting for host {lobby.hostName ?? "(host)"} to finish the draft.
@@ -1186,6 +1189,7 @@ export default function PokemonDraftApp() {
           boardRefs={boardRefs}
           squareImages
         />
+        {poolNotice}
         <PokemonPool
           pokemon={pokemon}
           filteredPool={filteredPool}
@@ -1360,7 +1364,7 @@ export default function PokemonDraftApp() {
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
           <div className="bg-neutral-900 border border-neutral-700 rounded-2xl p-6 w-[500px] max-w-[90vw]">
             <div className="flex items-center gap-3 mb-4">
-              <img
+              <Image unoptimized width={160} height={160}
                 src={pendingPick.image.large}
                 alt={pendingPick.name.full}
                 className="w-16 h-16 object-contain bg-neutral-950 rounded"
@@ -1416,7 +1420,7 @@ export default function PokemonDraftApp() {
             <h2 className="text-xl font-bold mb-1 text-white">Random Pick</h2>
             <p className="text-sm text-neutral-400 mb-6 uppercase tracking-wider font-semibold">From your current filters</p>
             <div className="bg-neutral-950 border border-neutral-800 p-4 rounded-xl mb-6 flex flex-col items-center">
-              <img
+              <Image unoptimized width={160} height={160}
                 src={randomPokemon.image.large}
                 alt={randomPokemon.name.full}
                 className="w-32 h-32 object-contain mb-3"

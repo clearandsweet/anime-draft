@@ -1,7 +1,7 @@
 import React from "react";
 import { LobbyState } from "../api/lobby/logic";
 import { colorStyleForColor } from "../lib/colors";
-import { getUpcomingDraftTurns } from "../lib/draftTurns";
+import { getOpenSlotNames, getUpcomingDraftTurns } from "../lib/draftTurns";
 
 type Props = {
   lobby: LobbyState;
@@ -17,8 +17,12 @@ export function DraftTurnGuide({ lobby, viewerName = "" }: Props) {
     lobby.players.length,
     lobby.currentPlayerIndex,
     lobby.round,
-    4
+    4,
+    lobby.players.map((player, index) =>
+      getOpenSlotNames(player.slots).length - Number(index === lobby.currentPlayerIndex)
+    )
   );
+  if (upcomingTurns.length === 0) return null;
 
   return (
     <div

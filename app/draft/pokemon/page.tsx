@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import {
   DraftPresetPicker,
@@ -23,6 +24,7 @@ export default function PokemonDraftLobbyPage() {
   const [preset, setPreset] = useState<DraftPreset>("classic");
   const [lobbies, setLobbies] = useState<LobbyMeta[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [createBusy, setCreateBusy] = useState(false);
   const [lastCreatedId, setLastCreatedId] = useState<string | null>(null);
   const [rematchOf, setRematchOf] = useState<string | null>(null);
@@ -34,15 +36,19 @@ export default function PokemonDraftLobbyPage() {
   async function refreshLobbies() {
     try {
       setLoading(true);
+      setLoadError("");
       const response = await fetch("/api/lobbies?draftType=pokemon", {
         cache: "no-store",
       });
       const data = await response.json();
+      if (!response.ok) throw new Error("Rooms could not be loaded.");
       const nextLobbies: LobbyMeta[] = Array.isArray(data.lobbies) ? data.lobbies : [];
       setLobbies(nextLobbies);
-      const lobbyIds = nextLobbies.map((lobby) => lobby.id);
+      const lobbyIds = nextLobbies.filter(room => !room.archiveTitle).map(room => room.id);
       setOwnedLobbyIds(findOwnedLobbyIds(lobbyIds));
       setRememberedLobbyIds(findRememberedLobbyIds(lobbyIds));
+    } catch {
+      setLoadError("Rooms could not be loaded. Please try Refresh.");
     } finally {
       setLoading(false);
     }
@@ -59,7 +65,7 @@ export default function PokemonDraftLobbyPage() {
       setPreset(requestedPreset);
     }
     const requestedRematch = params.get("rematchOf");
-    if (requestedRematch && /^\d+$/.test(requestedRematch)) {
+    if (requestedRematch && /^(?:[1-9]\d*|34-live)$/.test(requestedRematch)) {
       setRematchOf(requestedRematch);
     }
     refreshLobbies();
@@ -108,7 +114,11 @@ export default function PokemonDraftLobbyPage() {
 
   function handleJoin(event: FormEvent) {
     event.preventDefault();
-    const id = joinCode.trim();
+    const id = joinCode.trim().replace(/^#/, "").toLowerCase();
+    if (!/^(?:[1-9]\d*|34-live)$/.test(id)) {
+      setLoadError("Enter a valid room number.");
+      return;
+    }
     if (id) window.location.href = `/pokemon-lobby/${id}`;
   }
 
@@ -124,7 +134,11 @@ export default function PokemonDraftLobbyPage() {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ manageKey }),
-    });
+    }).catch(() => null);
+    if (!response) {
+      setLoadError("Couldn’t confirm deletion. Refresh the room list before trying again.");
+      return;
+    }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       alert(data.error || "Delete failed.");
@@ -144,6 +158,8 @@ export default function PokemonDraftLobbyPage() {
       <div className="club-draft-texture pointer-events-none fixed inset-x-0 top-0 h-96" />
 
       <main className="relative mx-auto max-w-6xl space-y-7 px-5 py-10">
+        <Link className="club-home-link" href="/">Clear &amp; Sweet</Link>
+        {loadError && <p role="alert">{loadError}</p>}
         <header className="club-draft-header rounded-3xl border border-red-500/20 bg-neutral-900/75 p-6 shadow-2xl shadow-red-950/20 backdrop-blur md:p-8">
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div className="max-w-2xl">
@@ -247,7 +263,7 @@ export default function PokemonDraftLobbyPage() {
               <input
                 className="club-draft-input w-full rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm outline-none transition placeholder:text-neutral-600 focus:border-red-400"
                 placeholder="Room number"
-                inputMode="numeric"
+                required
                 value={joinCode}
                 onChange={(event) => setJoinCode(event.target.value)}
               />

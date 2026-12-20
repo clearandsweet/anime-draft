@@ -2,7 +2,6 @@ import { getCloudflareDb } from "../runtimeStorage";
 import {
   DraftPreset,
   LobbyState,
-  finishDraft,
   isDraftPreset,
   makeFreshLobby,
   recomputeDraftedIds,
@@ -11,7 +10,6 @@ import {
   VoteRecord,
   VotesState,
   normalizeVotesState,
-  tallyVotes,
 } from "./votesLogic";
 import {
   generateManageKey,
@@ -19,7 +17,7 @@ import {
   verifyLobbyDeleteCredential,
 } from "./manageKey";
 import { normalizeReadyPlayerIds } from "../../lib/draftReadiness";
-import { STALE_EMPTY_LOBBY_MAX_AGE_MS } from "../../lib/lobbyRetention";
+import { STALE_EMPTY_LOBBY_MAX_AGE_MS, shouldDeleteStaleEmptyLobby } from "../../lib/lobbyRetention";
 import { getRuntimeLobbyDeletePassword } from "../runtimeStorage";
 
 type LobbyMeta = {
@@ -80,13 +78,8 @@ function toNumericLobbyId(id: string): number {
 }
 
 function computeStatus(state: LobbyState): "active" | "completed" {
-  if (state.completedAt) return "completed";
-  const allFilled =
-    state.players.length > 0 &&
-    state.players.every((player) =>
-      Object.values(player.slots).every((slot) => slot !== null)
-    );
-  return allFilled ? "completed" : "active";
+  // A full board can still be undone until the host closes the draft.
+  return state.completedAt ? "completed" : "active";
 }
 
 function normalizeLobbyState(state: LobbyState): LobbyState {
@@ -177,11 +170,6 @@ export async function createLobby(opts?: {
   return { id: String(lastRowId), state, manageKey };
 }
 
-export async function loadLobby(id: string): Promise<LobbyState> {
-  const row = await getLobbyRow(id);
-  return row ? parseState(row) : makeFreshLobby();
-}
-
 export async function loadLobbyIfExists(id: string): Promise<LobbyState | null> {
   const row = await getLobbyRow(id);
   return row ? parseState(row) : null;
@@ -190,83 +178,22 @@ export async function loadLobbyIfExists(id: string): Promise<LobbyState | null> 
 export async function saveLobby(
   id: string,
   state: LobbyState,
-  expectedVersion?: number
+  expectedVersion: number
 ) {
-  const numericId = toNumericLobbyId(id);
-  const current = await getLobbyRow(id);
-  const now = new Date().toISOString();
-
   recomputeDraftedIds(state);
-
-  if (!current) {
-    await getDb()
-      .prepare(
-        `INSERT INTO lobbies (
-           id, state_json, created_at, updated_at, host_name, status,
-           players_count, last_pick_at, manage_key_hash, draft_type, version
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .bind(
-        numericId,
-        JSON.stringify(state),
-        now,
-        now,
-        state.hostName,
-        computeStatus(state),
-        state.players.length,
-        state.lastPick ? now : null,
-        null,
-        state.draftType,
-        state.version
-      )
-      .run();
-    return;
-  }
-
-  if (expectedVersion !== undefined && state.version <= expectedVersion) {
-    state.version = expectedVersion + 1;
-  }
-
-  const nextLastPickAt = state.lastPick ? now : current.last_pick_at;
-  const statement =
-    expectedVersion === undefined
-      ? getDb()
-          .prepare(
-            `UPDATE lobbies
-                SET state_json = ?, updated_at = ?, host_name = ?, status = ?,
-                    players_count = ?, last_pick_at = ?, draft_type = ?, version = ?
-              WHERE id = ?`
-          )
-          .bind(
-            JSON.stringify(state),
-            now,
-            state.hostName,
-            computeStatus(state),
-            state.players.length,
-            nextLastPickAt,
-            state.draftType,
-            state.version,
-            numericId
-          )
-      : getDb()
-          .prepare(
-            `UPDATE lobbies
-                SET state_json = ?, updated_at = ?, host_name = ?, status = ?,
-                    players_count = ?, last_pick_at = ?, draft_type = ?, version = ?
-              WHERE id = ? AND version = ?`
-          )
-          .bind(
-            JSON.stringify(state),
-            now,
-            state.hostName,
-            computeStatus(state),
-            state.players.length,
-            nextLastPickAt,
-            state.draftType,
-            state.version,
-            numericId,
-            expectedVersion
-          );
+  const now = new Date().toISOString();
+  const statement = getDb()
+    .prepare(
+      `UPDATE lobbies
+          SET state_json = ?, updated_at = ?, host_name = ?, status = ?,
+              players_count = ?, last_pick_at = COALESCE(?, last_pick_at), draft_type = ?, version = ?
+        WHERE id = ? AND version = ?`
+    )
+    .bind(
+      JSON.stringify(state), now, state.hostName, computeStatus(state),
+      state.players.length, state.lastPick ? now : null, state.draftType, state.version,
+      toNumericLobbyId(id), expectedVersion
+    );
 
   const result = await statement.run();
   if (result.meta.changes === 0) {
@@ -280,7 +207,6 @@ export async function listLobbies(filter?: {
   status?: "active" | "completed";
   draftType?: "anime" | "pokemon";
 }) {
-  await cleanupStaleLobbies();
 
   const conditions: string[] = [];
   const bindings: string[] = [];
@@ -318,7 +244,7 @@ export async function listLobbies(filter?: {
       draftType: row.draft_type ?? "anime",
       preset: isDraftPreset(row.preset) ? row.preset : "classic",
     })
-  );
+  ).filter(meta => !shouldDeleteStaleEmptyLobby(meta));
 }
 
 export async function getVotesState(id: string): Promise<VotesState> {
@@ -379,20 +305,6 @@ export async function recordVote(
   }
 }
 
-export async function summarizeVotesFor(id: string, playerIds: string[]) {
-  const state = await getVotesState(id);
-  const summary = tallyVotes(state.records, playerIds);
-  return { ...summary, records: state.records };
-}
-
-export async function completeLobby(id: string, requesterName: string) {
-  let result: { ok: boolean; error?: string } = { ok: true };
-  const state = await withLobby(id, (draftState) => {
-    result = finishDraft(draftState, requesterName);
-  });
-  return { state, result };
-}
-
 export async function deleteLobby(id: string) {
   const numericId = toNumericLobbyId(id);
   const db = getDb();
@@ -418,47 +330,13 @@ async function cleanupStaleLobbies() {
   ).toISOString();
   const db = getDb();
 
-  await db.batch([
-    db
-      .prepare(
-        `DELETE FROM votes
-          WHERE lobby_id IN (
-            SELECT id FROM lobbies
-             WHERE status = 'active' AND updated_at < ?
-               AND players_count = 0 AND last_pick_at IS NULL
-          )`
-      )
-      .bind(activeCutoff),
-    db
-      .prepare(
-        `DELETE FROM lobbies
-          WHERE status = 'active' AND updated_at < ?
-            AND players_count = 0 AND last_pick_at IS NULL`
-      )
-      .bind(activeCutoff),
-  ]);
-}
-
-export async function withLobby(
-  id: string,
-  mutate: (state: LobbyState) => void | Promise<void>
-): Promise<LobbyState> {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const state = await loadLobby(id);
-    const versionBefore = state.version;
-    await mutate(state);
-
-    try {
-      await saveLobby(id, state, versionBefore);
-      return state;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (attempt === 0 && message.includes("Optimistic lock failed")) {
-        continue;
-      }
-      throw error;
-    }
-  }
-
-  throw new Error("Unable to update lobby.");
+  await db.prepare(
+    `DELETE FROM lobbies
+      WHERE status = 'active' AND updated_at < ?
+        AND players_count = 0 AND last_pick_at IS NULL
+        AND json_extract(state_json, '$.completedAt') IS NULL
+        AND json_array_length(state_json, '$.players') = 0
+        AND json_array_length(state_json, '$.history') = 0
+        AND NOT EXISTS (SELECT 1 FROM votes WHERE lobby_id = lobbies.id)`
+  ).bind(activeCutoff).run();
 }

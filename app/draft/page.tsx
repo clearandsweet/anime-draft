@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import {
   DraftPresetPicker,
@@ -23,6 +24,7 @@ export default function DraftLobbyPage() {
   const [preset, setPreset] = useState<DraftPreset>("classic");
   const [lobbies, setLobbies] = useState<LobbyMeta[]>([]);
   const [loading, setLoading] = useState(true);
+  const [allowPasswordDelete, setAllowPasswordDelete] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [createBusy, setCreateBusy] = useState(false);
   const [lastCreatedId, setLastCreatedId] = useState<string | null>(null);
@@ -42,8 +44,9 @@ export default function DraftLobbyPage() {
       const data = await response.json();
       if (!response.ok) throw new Error("Rooms could not be loaded. Please try Refresh.");
       const nextLobbies: LobbyMeta[] = Array.isArray(data.lobbies) ? data.lobbies : [];
+      setAllowPasswordDelete(Boolean(data.allowPasswordDelete));
       setLobbies(nextLobbies);
-      const lobbyIds = nextLobbies.map((lobby) => lobby.id);
+      const lobbyIds = nextLobbies.filter(room => !room.archiveTitle).map(room => room.id);
       setOwnedLobbyIds(findOwnedLobbyIds(lobbyIds));
       setRememberedLobbyIds(findRememberedLobbyIds(lobbyIds));
     } catch {
@@ -64,7 +67,7 @@ export default function DraftLobbyPage() {
       setPreset(requestedPreset);
     }
     const requestedRematch = params.get("rematchOf");
-    if (requestedRematch && /^\d+$/.test(requestedRematch)) {
+    if (requestedRematch && /^(?:[1-9]\d*|34-live)$/.test(requestedRematch)) {
       setRematchOf(requestedRematch);
     }
     refreshLobbies();
@@ -113,7 +116,11 @@ export default function DraftLobbyPage() {
 
   function handleJoin(event: FormEvent) {
     event.preventDefault();
-    const id = joinCode.trim();
+    const id = joinCode.trim().replace(/^#/, "").toLowerCase();
+    if (!/^(?:[1-9]\d*|34-live)$/.test(id)) {
+      setLoadError("Enter a valid room number.");
+      return;
+    }
     if (id) window.location.href = `/lobby/${id}`;
   }
 
@@ -130,7 +137,11 @@ export default function DraftLobbyPage() {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ manageKey }),
-    });
+    }).catch(() => null);
+    if (!response) {
+      setLoadError("Couldn’t confirm deletion. Refresh the room list before trying again.");
+      return;
+    }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       alert(data.error || "Delete failed.");
@@ -150,7 +161,7 @@ export default function DraftLobbyPage() {
       <div className="club-draft-texture pointer-events-none fixed inset-x-0 top-0 h-96" />
 
       <main className="relative mx-auto max-w-6xl space-y-7 px-5 py-10">
-        <a className="club-home-link" href="/">Clear &amp; Sweet</a>
+        <Link className="club-home-link" href="/">Clear &amp; Sweet</Link>
         {loadError && <p role="alert">{loadError}</p>}
         <header className="club-draft-header rounded-3xl border border-fuchsia-500/20 bg-neutral-900/75 p-6 shadow-2xl shadow-fuchsia-950/20 backdrop-blur md:p-8">
           <div className="flex flex-wrap items-start justify-between gap-6">
@@ -255,7 +266,7 @@ export default function DraftLobbyPage() {
               <input
                 className="club-draft-input w-full rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm outline-none transition placeholder:text-neutral-600 focus:border-fuchsia-400"
                 placeholder="Room number"
-                inputMode="numeric"
+                required
                 value={joinCode}
                 onChange={(event) => setJoinCode(event.target.value)}
               />
@@ -290,7 +301,7 @@ export default function DraftLobbyPage() {
           ownedLobbyIds={ownedLobbyIds}
           rememberedLobbyIds={rememberedLobbyIds}
           onDelete={handleDelete}
-          allowPasswordDelete
+          allowPasswordDelete={allowPasswordDelete}
         />
       </main>
     </div>

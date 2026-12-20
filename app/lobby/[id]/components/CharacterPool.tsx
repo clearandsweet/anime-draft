@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from "react";
+import Image from "next/image";
+import { usePoolWindow } from "../../../components/usePoolWindow";
 import { Character } from "../../../api/lobby/logic";
 import { DraftPoolStatus } from "../../../components/DraftPoolStatus";
 import { ScoutCoveragePanel } from "../../../components/ScoutCoveragePanel";
@@ -83,6 +85,8 @@ export function CharacterPool({
         filteredPool,
         scoutSlotPlans,
     ]);
+
+    const { shown, more } = usePoolWindow(visiblePool, filters, showShortlistOnly, activeFocusedScoutSlotName);
 
     return (
         <section className="flex flex-col bg-neutral-900/0">
@@ -186,7 +190,7 @@ export function CharacterPool({
                 </div>
             </div>
             <div className="grid grid-cols-1 gap-3 pr-1 md:grid-cols-2 lg:max-h-[70vh] lg:overflow-y-auto">
-                {visiblePool.map((c, idx) => {
+                {shown.map((c, idx) => {
                     const isShortlisted = shortlistedIds.has(c.id);
                     const priorityIndex = shortlistOrder.indexOf(c.id);
                     const plannedSlotName = scoutSlotPlans[c.id] ?? "";
@@ -200,7 +204,7 @@ export function CharacterPool({
                                 isShortlisted ? "border-amber-500/60" : "border-neutral-700"
                             }`}
                         >
-                            <img
+                            <Image unoptimized width={144} height={192}
                                 src={c.image.large}
                                 alt={c.name.full}
                                 className="w-20 h-28 object-cover rounded"
@@ -229,7 +233,7 @@ export function CharacterPool({
                                 </div>
                                 <div className="text-xs text-neutral-500 mt-1">
                                     {c.gender} {"\u2022"} {"\u2764"}{" "}
-                                    {c.favourites.toLocaleString()}
+                                    {c.favourites?.toLocaleString() ?? "—"}
                                 </div>
                                 {isShortlisted && priorityIndex >= 0 && (
                                     <div className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2">
@@ -349,6 +353,7 @@ export function CharacterPool({
                     </div>
                 )}
             </div>
+            {more}
         </section>
     );
 }

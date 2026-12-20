@@ -1,7 +1,7 @@
 const IDENTITY_KEY_PREFIX = "clearandsweet:lobby-identity:";
 
 function storageKey(lobbyId: string) {
-  return `${IDENTITY_KEY_PREFIX}${lobbyId}`;
+  return `${IDENTITY_KEY_PREFIX}${lobbyId === "34-live" ? "34" : lobbyId}`;
 }
 
 export function rememberLobbyIdentity(lobbyId: string, playerName: string) {

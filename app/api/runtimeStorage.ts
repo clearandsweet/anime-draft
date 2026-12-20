@@ -55,6 +55,6 @@ export function getRuntimeLobbyDeletePassword() {
   return (
     globalThis.__CLEARANDSWEET_LOBBY_DELETE_PASSWORD__?.trim() ||
     process.env.LOBBY_DELETE_PASSWORD?.trim() ||
-    "delete"
+    ""
   );
 }

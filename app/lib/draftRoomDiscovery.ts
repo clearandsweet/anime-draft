@@ -1,5 +1,6 @@
 export type DraftRoomDiscoveryLobby = {
   id: string;
+  archiveTitle?: string;
   hostName: string | null;
   status: "active" | "completed";
   preset?: "classic" | "blitz" | "chaos";
@@ -34,6 +35,8 @@ export function filterDraftRooms<T extends DraftRoomDiscoveryLobby>(
 
     const searchable = [
       lobby.id,
+      "#" + lobby.id,
+      lobby.archiveTitle ?? "",
       lobby.hostName ?? "",
       lobby.status,
       lobby.status === "completed" ? "final results recap" : "live active",

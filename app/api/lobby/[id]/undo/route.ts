@@ -24,6 +24,7 @@ export async function POST(
     const state = await withLobby(id, (s) => {
       result = undo(s, meName, expectation);
     });
+    if (state instanceof Response) return state;
     if (!result.ok) {
       return NextResponse.json(
         { error: result.error || "Undo failed." },

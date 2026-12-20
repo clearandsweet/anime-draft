@@ -30,6 +30,7 @@ export async function DELETE(
       result = removePlayer(lobby, meName, playerId);
     });
 
+    if (state instanceof Response) return state;
     if (!result.ok) {
       return NextResponse.json(
         { error: result.error || "Could not remove player." },

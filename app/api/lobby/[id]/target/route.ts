@@ -14,6 +14,7 @@ export async function POST(
     const state = await withLobby(id, (s) => {
       result = setTarget(s, meName, targetPlayers);
     });
+    if (state instanceof Response) return state;
     if (!result.ok) {
       return NextResponse.json(
         { error: result.error || "Cannot set target player count." },
