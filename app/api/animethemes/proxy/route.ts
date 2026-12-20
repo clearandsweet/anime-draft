@@ -1,28 +1,32 @@
 import { NextRequest } from "next/server";
+import { openings, openingLinks } from "../../../amq/openings";
+
+// Only stream files from the curated list. Never forward a user-supplied URL,
+// arbitrary CDN paths, cookies, or redirects to a different host.
+const streams = openings.map(entry => ({ slug: entry.slug, ...openingLinks(entry) }));
 
 export async function GET(request: NextRequest) {
-  const url = request.nextUrl.searchParams.get("url");
-  if (!url) return new Response("No URL", { status: 400 });
+  const params = request.nextUrl.searchParams;
+  const slug = params.get("slug");
+  const legacyUrl = params.get("url");
+  const stream = streams.find(item =>
+    slug ? item.slug === slug : item.videoUrl === legacyUrl || item.audioUrl === legacyUrl);
+  if (!stream) return new Response("Unknown opening.", { status: 404 });
 
-  // Restrict to AnimeThemes CDN only
-  if (!url.startsWith("https://v.animethemes.moe/")) {
-    return new Response("URL not allowed", { status: 403 });
+  try {
+    const upstream = await fetch(stream.audioUrl, {
+      headers: { "User-Agent": "ClearAndSweet-op-quiz/1.0 (+https://godisaloli.com/amq)" },
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(20000)]),
+      redirect: "error", cache: "no-store",
+    });
+    if (!upstream.ok || !upstream.body || !upstream.headers.get("Content-Type")?.startsWith("audio/")) {
+      await upstream.body?.cancel();
+      return new Response("Opening unavailable.", { status: upstream.status === 429 ? 429 : 502 });
+    }
+    return new Response(upstream.body, {
+      headers: { "Content-Type": "audio/ogg", "Cache-Control": "private, max-age=3600" },
+    });
+  } catch {
+    return new Response("Opening unavailable.", { status: 503 });
   }
-
-  const upstream = await fetch(url, {
-    headers: { "User-Agent": "animedraft-quiz/1.0" },
-  });
-
-  if (!upstream.ok) {
-    return new Response("Upstream fetch failed", { status: upstream.status });
-  }
-
-  const headers = new Headers({
-    "Content-Type": upstream.headers.get("Content-Type") ?? "video/webm",
-    "Access-Control-Allow-Origin": "*",
-  });
-  const contentLength = upstream.headers.get("Content-Length");
-  if (contentLength) headers.set("Content-Length", contentLength);
-
-  return new Response(upstream.body, { headers });
 }
