@@ -12,7 +12,7 @@ export default function MegaStarmiePage() {
   return (
     <div style={{ position: "relative" }}>
       <Link
-        href="/"
+        href="/explore"
         style={{
           position: "absolute",
           top: 14,
@@ -24,7 +24,7 @@ export default function MegaStarmiePage() {
           textDecoration: "none",
         }}
       >
-        ← Clearandsweet
+        ← Clear &amp; Sweet
       </Link>
       <MegaStarmieSim />
     </div>

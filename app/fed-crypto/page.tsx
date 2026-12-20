@@ -180,7 +180,7 @@ export default function FedCryptoPage() {
   return (
     <main className="fx-page">
       <nav className="fx-nav">
-        <Link href="/">← Clearandsweet</Link>
+        <Link href="/explore">← Clear &amp; Sweet</Link>
         <span className="fx-status">
           <span className={liveError ? "fx-dot off" : "fx-dot"} aria-hidden />
           {liveError ? liveError : live ? `Live · odds and prices ${ago(live.at, now)}` : "Connecting…"}

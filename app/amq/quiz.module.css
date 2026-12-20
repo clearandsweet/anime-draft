@@ -16,7 +16,7 @@
 .page p, .page h1, .page h2 { margin: 0; }
 .kicker, .counters { font-size: .8rem; font-weight: 700; letter-spacing: .095em; text-transform: uppercase; }
 .page .kicker { color: #9b4121; }
-.page h1, .page h2, .answer label { font-family: "Newsreader", Georgia, serif; font-weight: 600; color: inherit; letter-spacing: -.035em; line-height: 1.06; }
+.page h1, .page h2, .answer label { font-family: "Newsreader Variable", Georgia, serif; font-weight: 600; color: inherit; letter-spacing: -.035em; line-height: 1.06; }
 .page h1 { font-size: clamp(2.4rem, 7.5vw, 4rem); margin: .55rem 0; }
 .page h2 { font-size: 2rem; overflow-wrap: anywhere; }
 .page .player {

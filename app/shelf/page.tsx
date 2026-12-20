@@ -273,7 +273,7 @@ export default function ShelfPage() {
   return (
     <main className="shelf-page">
       <nav className="shelf-nav">
-        <Link href="/">Clear &amp; Sweet</Link>
+        <Link href="/explore">Clear &amp; Sweet</Link>
         <span>Figure Shelf</span>
       </nav>
 

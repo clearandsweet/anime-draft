@@ -105,7 +105,7 @@ export default function BlindRankingPage() {
       <div className="blind-orbit blind-orbit-one" />
       <div className="blind-orbit blind-orbit-two" />
       <nav className="blind-nav">
-        <Link href="/">Clear &amp; Sweet</Link>
+        <Link href="/play">Clear &amp; Sweet</Link>
         <span>Blind Ranking</span>
       </nav>
 

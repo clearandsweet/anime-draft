@@ -1,0 +1,63 @@
+#cs-screening .cs-contact {
+  display: grid;
+  grid-template-columns: minmax(0, 43fr) minmax(0, 54fr);
+  gap: clamp(26px, 4cqw, 52px);
+  margin: clamp(31px, 5.4cqw, 70px) 0;
+}
+#cs-screening .cs-contact-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+#cs-screening .cs-contact-form label {
+  display: grid;
+  gap: 8px;
+  font-weight: 650;
+}
+#cs-screening .cs-contact-form label:nth-of-type(n + 3),
+#cs-screening .cs-contact-form p {
+  grid-column: 1/-1;
+}
+#cs-screening .cs-contact-form :is(input, textarea) {
+  font:
+    500 16px/1.45 "DM Sans Variable",
+    Arial,
+    sans-serif;
+  border: 1px solid var(--cs-control);
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  width: 100%;
+  min-width: 0;
+  padding: 11px 14px;
+}
+#cs-screening .cs-contact-form textarea {
+  resize: vertical;
+  min-height: 140px;
+}
+#cs-screening .cs-contact-form .cs-action {
+  justify-self: start;
+  margin-top: 0;
+  grid-column: 1/-1;
+}
+#cs-screening .cs-contact-form p {
+  color: var(--cs-accent);
+}
+@container csclub (max-width:810px) {
+  #cs-screening .cs-contact {
+    grid-template-columns: 1fr;
+  }
+  #cs-screening .cs-contact .cs-summary {
+    max-width: 46ch;
+  }
+  #cs-screening .cs-contact h1 i {
+    display: inline;
+  }
+}
+@container csclub (max-width:500px) {
+  #cs-screening .cs-contact-form {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 17px;
+  }
+}

@@ -284,7 +284,7 @@ export default function ChinaBinderPage() {
 
   return (
     <div className="cnb-wrap">
-      <Link href="/" className="cnb-back">← Clearandsweet</Link>
+      <Link href="/explore" className="cnb-back">← Clear &amp; Sweet</Link>
       <header className="cnb-head">
         <div className="cnb-eyebrow">Simplified Chinese · 简体中文 · art not printed in English or Japanese</div>
         <h1>China-only <span>IR &amp; SIR</span> binder</h1>

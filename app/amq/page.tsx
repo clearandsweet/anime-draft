@@ -126,7 +126,7 @@ export default function AMQPage() {
     <main className={styles.page}>
       <div className={styles.inner}>
         <nav>
-          <Link href="/">← Clear &amp; Sweet</Link>
+          <Link href="/play">← Clear &amp; Sweet</Link>
           <span>Music quiz</span>
         </nav>
         <header>

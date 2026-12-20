@@ -36,6 +36,20 @@ async function request(url, body, status = 200, user = "test-browser", method = 
 }
 
 try {
+  // The featured ballot and the side games must be reachable before hydration.
+  for (const [page, destinations] of [
+    ["/", ["/play", "/explore", "/contact", "#library"]],
+    ["/play", ["/draft", "/draft/pokemon", "/amq", "/blind-ranking", "/blind-ranking/custom"]],
+    ["/explore", ["/shelf", "/mega-starmie", "/pokemon-cn-binder", "/fed-crypto"]],
+  ]) {
+    const response = await fetch(new URL(page, base), { redirect: "error" });
+    assert.equal(response.status, 200, page);
+    const html = await response.text();
+    const links = new Set(Array.from(html.matchAll(/<a\b[^>]*?\bhref="([^"]+)"/g), match => match[1]));
+    assert.ok(links.has("https://animedraft.godisaloli.com/lobby/34/vote"), page + " missing ballot");
+    for (const href of destinations) assert.ok(links.has(href), page + " missing " + href);
+  }
+
   const rooms = await request("lobbies");
   assert.deepEqual(rooms.lobbies.map(r => r.id), ["34"]);
   assert.equal(rooms.allowPasswordDelete, false);
@@ -118,7 +132,7 @@ try {
     assert.deepEqual(await request("lobby/34/state"), restored);
     assert.equal((await request("lobby/34/votes")).ballots, 9);
   }
-  console.log("Passed archive, ballot, concurrent updates, alias, clock, draft and deletion checks.");
+  console.log("Passed navigation, archive, ballot, concurrent updates, alias, clock, draft and deletion checks.");
 } finally {
   server.closeAllConnections();
   server.close();

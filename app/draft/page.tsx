@@ -161,7 +161,7 @@ export default function DraftLobbyPage() {
       <div className="club-draft-texture pointer-events-none fixed inset-x-0 top-0 h-96" />
 
       <main className="relative mx-auto max-w-6xl space-y-7 px-5 py-10">
-        <Link className="club-home-link" href="/">Clear &amp; Sweet</Link>
+        <Link className="club-home-link" href="/play">Clear &amp; Sweet</Link>
         {loadError && <p role="alert">{loadError}</p>}
         <header className="club-draft-header rounded-3xl border border-fuchsia-500/20 bg-neutral-900/75 p-6 shadow-2xl shadow-fuchsia-950/20 backdrop-blur md:p-8">
           <div className="flex flex-wrap items-start justify-between gap-6">
