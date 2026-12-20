@@ -22,14 +22,11 @@ export function getCompletedPickCount(history: HistoryEntry[] | undefined) {
   return (history ?? []).filter((entry) => !isSkippedDraftTurn(entry)).length;
 }
 
-export function getRecentDraftActivity(
-  lobby: ActivityLobby,
-  limit = 5
-): DraftActivityEvent[] {
+export function getDraftActivity(lobby: ActivityLobby): DraftActivityEvent[] {
   const history = lobby.history ?? [];
   let pickNumber = 0;
 
-  const events = history.map((entry, index) => {
+  return history.map((entry, index) => {
     const isSkip = isSkippedDraftTurn(entry);
     if (!isSkip) pickNumber += 1;
 
@@ -48,7 +45,12 @@ export function getRecentDraftActivity(
         typeof entry.previousRound === "number" ? entry.previousRound : null,
     };
   });
+}
 
+export function getRecentDraftActivity(
+  lobby: ActivityLobby,
+  limit = 5
+): DraftActivityEvent[] {
   const safeLimit = Math.max(0, Math.floor(limit));
-  return safeLimit ? events.slice(-safeLimit).reverse() : [];
+  return safeLimit ? getDraftActivity(lobby).slice(-safeLimit).reverse() : [];
 }

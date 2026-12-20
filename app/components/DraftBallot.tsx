@@ -67,10 +67,14 @@ function Ballot({ lobbyId, pokemonRoute }: { lobbyId: string; pokemonRoute: bool
   const [lobby, setLobby] = useState<LobbyState | null>(null);
   const [results, setResults] = useState<Results | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [voteUnavailable, setVoteUnavailable] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [notice, setNotice] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const summary = useRef<HTMLElement>(null);
+  const completed = Boolean(lobby?.completedAt);
+  const hasBallot = results !== null;
   const voted = Boolean(results?.totals);
   const pokemon = lobby ? lobby.draftType === "pokemon" : pokemonRoute;
   const rooms = pokemon ? "/draft/pokemon" : "/draft";
@@ -85,10 +89,7 @@ function Ballot({ lobbyId, pokemonRoute }: { lobbyId: string; pokemonRoute: bool
         if (res.status === 404) throw new Error("That draft room couldn’t be found.");
         if (!res.ok) throw new Error("Couldn’t load the draft.");
         const room: LobbyState = await res.json();
-        const votes = room.completedAt ? await readResults(api + "/votes", signal) : null;
-        if (controller.signal.aborted) return;
-        setLobby(room);
-        setResults(votes);
+        if (!controller.signal.aborted) setLobby(room);
       } catch (error) {
         if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : "Couldn’t load the draft.");
       }
@@ -98,50 +99,63 @@ function Ballot({ lobbyId, pokemonRoute }: { lobbyId: string; pokemonRoute: bool
   }, [api]);
 
   useEffect(() => {
-    if (!voted) return;
+    // Keep the boards and pick log readable even when vote storage is offline.
+    // Stop reading a sealed ballot after the initial check, then resume after a vote.
+    if (!completed || (hasBallot && !voted)) return;
     const controller = new AbortController();
     let timer: number;
     let running = false;
+    let failures = 0;
     function schedule() {
       window.clearTimeout(timer);
-      if (!document.hidden && !controller.signal.aborted) timer = window.setTimeout(refresh, 10000);
+      if (!document.hidden && !controller.signal.aborted) {
+        const delay = failures ? Math.min(5000 * 2 ** (failures - 1), 60000) : 10000;
+        timer = window.setTimeout(refresh, delay);
+      }
     }
     async function refresh() {
-      if (running || document.hidden) return;
+      if (running || controller.signal.aborted || document.hidden) return;
       running = true;
       try {
         const updated = await readResults(api + "/votes",
           AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]));
-        if (!controller.signal.aborted && updated.totals) {
-          setResults(previous => previous?.ballots === updated.ballots ? previous : updated);
-        }
+        if (controller.signal.aborted) return;
+        if (voted && !updated.totals) throw new Error("Results unavailable.");
+        failures = 0;
+        setVoteUnavailable(false);
+        setResults(previous => previous?.ballots === updated.ballots ? previous : updated);
       } catch {
-        // Preserve the last known results through a temporary connection failure.
+        if (controller.signal.aborted) return;
+        failures++;
+        setVoteUnavailable(true);
       } finally {
         running = false;
-        schedule();
+        if (failures || voted) schedule();
       }
     }
-    schedule();
+    if (voted) schedule();
+    else void refresh();
     document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("online", refresh);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("online", refresh);
     };
-  }, [api, voted]);
+  }, [api, completed, hasBallot, voted, retry]);
 
   const required = getRequiredVoteSelections(lobby?.players.length ?? 0);
   const full = required > 0 && selected.length === required;
   function choose(id: string) {
-    if (voted || submitting) return;
+    if (!hasBallot || voted || submitting) return;
     setNotice("");
     setSelected(prev => prev.includes(id) ? prev.filter(item => item !== id)
       : prev.length < required ? [...prev, id] : prev);
   }
 
   async function submit() {
-    if (!full || submitting || voted) return;
+    if (!hasBallot || !full || submitting || voted) return;
     setSubmitting(true);
     setNotice("");
     try {
@@ -173,7 +187,7 @@ function Ballot({ lobbyId, pokemonRoute }: { lobbyId: string; pokemonRoute: bool
     }
   }
 
-  if (!lobby?.completedAt || !results) return (
+  if (!lobby?.completedAt) return (
     <main className="grid min-h-screen place-content-center gap-4 bg-neutral-950 p-5 text-center text-neutral-200">
       <p role="status">{loadError || (lobby ? "Voting opens when the host finishes the draft." : "Opening the boards…")}</p>
       {loadError && <button className="underline" onClick={() => window.location.reload()}>Try again</button>}
@@ -182,13 +196,14 @@ function Ballot({ lobbyId, pokemonRoute }: { lobbyId: string; pokemonRoute: bool
   );
 
   const highest = Math.max(0, ...lobby.players.map(player => player.popularityTotal));
-  const ballots = results.ballots + (results.ballots === 1 ? " ballot" : " ballots");
+  const ballots = results ? results.ballots + (results.ballots === 1 ? " ballot" : " ballots") : "";
   return (
     <div className="min-h-screen bg-neutral-950 font-sans text-neutral-100">
       <main className="relative z-10 mx-auto max-w-6xl px-3 pb-10 sm:px-6">
         <header className="space-y-3 pb-5 pt-6">
           <nav className="flex flex-wrap justify-between gap-2 text-sm text-emerald-300">
             <Link href={rooms} className="hover:underline">← Draft rooms</Link>
+            <a href="#pick-history" className="hover:underline">Pick history ↓</a>
             <Link href={board} className="hover:underline">Board downloads ↗</Link>
           </nav>
           <div>
@@ -202,7 +217,7 @@ function Ballot({ lobbyId, pokemonRoute }: { lobbyId: string; pokemonRoute: bool
           {lobby.archiveTitle && (
             <p className="text-sm text-amber-200">All 80 picks restored from the December 14, 2025 recording. New votes count separately.</p>
           )}
-          {!voted && (
+          {hasBallot && !voted && (
             <p className="text-sm text-neutral-300">
               {required === 1 ? "Choose one board." : "Choose three boards in order. First earns 3 points, second earns 2, third earns 1."}
               {" "}Tap a pick again to remove it. Results unlock after you submit.
@@ -210,11 +225,25 @@ function Ballot({ lobbyId, pokemonRoute }: { lobbyId: string; pokemonRoute: bool
           )}
         </header>
 
-        {results.totals ? (
+        {!results ? (
+          <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-700 px-4 py-3 text-sm text-neutral-300">
+            {voteUnavailable ? (
+              <>
+                <span>Voting is temporarily unavailable. You can still browse the boards and save the draft.</span>
+                <button type="button" className="min-h-11 text-emerald-300 underline"
+                  onClick={() => { setVoteUnavailable(false); setRetry(value => value + 1); }}>
+                  Retry voting
+                </button>
+              </>
+            ) : "Checking voting status…"}
+          </div>
+        ) : results.totals ? (
           <section ref={summary} tabIndex={-1} className="mb-6 rounded-2xl border border-neutral-800 bg-neutral-900/70 p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-bold">{lobby.archiveTitle ? "Reopened voting" : "Community standings"}</h2>
-              <span className="text-xs text-emerald-300">{ballots} · Live</span>
+              <span className={voteUnavailable ? "text-xs text-amber-200" : "text-xs text-emerald-300"}>
+                {ballots} · {voteUnavailable ? "Reconnecting…" : "Live"}
+              </span>
             </div>
             <p className="mt-1 text-sm text-neutral-300" role="status">{notice || "Your vote has been counted."}</p>
             <Standings totals={results.totals} players={lobby.players} />
@@ -256,14 +285,14 @@ function Ballot({ lobbyId, pokemonRoute }: { lobbyId: string; pokemonRoute: bool
           </div>
         )}
 
-        <section className="mb-8 grid gap-5 lg:grid-cols-2" aria-label="Final boards">
+        <section id="final-boards" className="mb-8 grid scroll-mt-40 gap-5 lg:grid-cols-2" aria-label="Final boards">
           {lobby.players.map(player => {
             const color = colorStyleForColor(player.color);
             const rank = selected.indexOf(player.id);
             return (
               <SelectableDraftBoard key={player.id} playerName={player.name}
                 selectionLabel={rank >= 0 ? places[rank] + " place" : null}
-                disabled={voted || submitting || (full && rank < 0)}
+                disabled={!hasBallot || voted || submitting || (full && rank < 0)}
                 draftType={pokemon ? "pokemon" : "anime"}
                 selectedBorderClass={color.border} selectionBadgeClass={color.overlay}
                 onSelect={() => choose(player.id)}>
@@ -294,7 +323,7 @@ function Ballot({ lobbyId, pokemonRoute }: { lobbyId: string; pokemonRoute: bool
         </section>
 
         <DraftRecap lobbyId={lobbyId} draftType={pokemon ? "pokemon" : "anime"}
-          players={lobby.players} history={lobby.history ?? []} preset={lobby.preset}
+          players={lobby.players} history={lobby.history ?? []} preset={lobby.preset} archiveTitle={lobby.archiveTitle}
           startedAt={lobby.startedAt} completedAt={lobby.completedAt} />
         {!lobby.archiveTitle && <DraftBroadcastBooth lobbyId={lobbyId}
           competitions={lobby.competitions ?? [pokemon ? "Battle" : "Fight"]} />}

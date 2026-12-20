@@ -1,40 +1,27 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { HistoryEntry, Player } from "../api/lobby/logic";
 import { colorStyleForColor } from "../lib/colors";
+import { getDraftActivity } from "../lib/draftActivity";
 import { getDraftAwards } from "../lib/draftAwards";
+import { getDraftProgress } from "../lib/draftProgress";
 import {
+  filterDraftActivity,
   getDraftRecapRoute,
   getDraftRecapText,
   getDraftRecapTitle,
+  getDraftTextFile,
 } from "../lib/draftRecapShare";
 import type { DraftPreset } from "./DraftPresetPicker";
-
-type RecapCharacter = {
-  id: number;
-  name: { full: string; native?: string };
-  image?: { large?: string };
-  favourites?: number;
-};
-
-export type DraftHistoryEntry = {
-  playerIndex: number;
-  char: RecapCharacter;
-  slot: string;
-  previousRound?: number;
-};
-
-export type DraftRecapPlayer = {
-  id: string;
-  name: string;
-  color: string;
-};
+import { useCopyText } from "./useCopyText";
 
 type Props = {
   lobbyId: string;
   draftType: "anime" | "pokemon";
-  players: DraftRecapPlayer[];
-  history: DraftHistoryEntry[];
+  players: Player[];
+  history: HistoryEntry[];
+  archiveTitle?: string;
   preset?: DraftPreset;
   startedAt?: string | null;
   completedAt: string;
@@ -64,43 +51,24 @@ function formatDuration(startedAt?: string | null, completedAt?: string | null) 
   return minutes ? `${hours} hr ${minutes} min` : `${hours} hr`;
 }
 
-function copyWithTextArea(value: string) {
-  const textArea = document.createElement("textarea");
-  textArea.value = value;
-  textArea.setAttribute("readonly", "");
-  textArea.style.position = "fixed";
-  textArea.style.opacity = "0";
-  document.body.appendChild(textArea);
-  textArea.select();
-  const copied = document.execCommand("copy");
-  document.body.removeChild(textArea);
-  return copied;
-}
-
 export function DraftRecap({
   lobbyId,
   draftType,
   players,
   history,
+  archiveTitle,
   preset = "classic",
   startedAt,
   completedAt,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState("");
   const [recapUrl, setRecapUrl] = useState("");
   const [canShare, setCanShare] = useState(false);
-  const [shareStatus, setShareStatus] = useState("");
-  const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { copy, copied, fallback } = useCopyText();
 
   const recap = useMemo(
-    () =>
-      history.map((entry, index) => ({
-        ...entry,
-        pickNumber: index + 1,
-        round: entry.previousRound ?? Math.floor(index / Math.max(players.length, 1)) + 1,
-        player: players[entry.playerIndex] ?? null,
-        skipped: entry.slot === "AUTO_SKIP" || entry.char.id === -1,
-      })),
+    () => getDraftActivity({ history, players }),
     [history, players]
   );
   const awards = useMemo(
@@ -108,17 +76,18 @@ export function DraftRecap({
     [history, players]
   );
 
-  const completedPicks = recap.filter((entry) => !entry.skipped).length;
-  const skippedTurns = recap.length - completedPicks;
-  const rounds = recap.reduce((maximum, entry) => Math.max(maximum, entry.round), 0);
-  const visibleEntries = expanded ? recap : recap.slice(0, 12);
+  const skippedTurns = recap.filter(entry => entry.isSkip).length;
+  const completedPicks = recap.length ? recap.length - skippedTurns : getDraftProgress(players).filledSlots;
+  const rounds = recap.reduce((maximum, entry) => Math.max(maximum, entry.round ?? 0), 0);
+  const searching = Boolean(query.trim());
+  const visibleEntries = searching ? filterDraftActivity(recap, query) : expanded ? recap : recap.slice(0, 12);
   const rematchPath = draftType === "pokemon" ? "/draft/pokemon" : "/draft";
   const rematchHref = `${rematchPath}?preset=${preset}&rematchOf=${encodeURIComponent(lobbyId)}`;
   const recapRoute = useMemo(
     () => getDraftRecapRoute(draftType, lobbyId),
     [draftType, lobbyId]
   );
-  const recapTitle = getDraftRecapTitle(draftType, lobbyId);
+  const recapTitle = archiveTitle ?? getDraftRecapTitle(draftType, lobbyId);
   const recapText = useMemo(
     () =>
       getDraftRecapText({
@@ -138,45 +107,25 @@ export function DraftRecap({
       setCanShare(typeof navigator.share === "function");
     });
 
-    return () => {
-      window.cancelAnimationFrame(frame);
-      if (statusTimer.current) clearTimeout(statusTimer.current);
-    };
+    return () => window.cancelAnimationFrame(frame);
   }, [recapRoute]);
 
-  function showShareStatus(message: string) {
-    setShareStatus(message);
-    if (statusTimer.current) clearTimeout(statusTimer.current);
-    statusTimer.current = setTimeout(() => setShareStatus(""), 3000);
+  function saveDraft() {
+    const text = getDraftTextFile({
+      title: recapTitle, url: recapUrl, completedAt, presetLabel: PRESET_LABELS[preset],
+      players, events: recap,
+    });
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = draftType + "-draft-" + lobbyId + ".txt";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function copyRecap() {
     if (!recapUrl) return;
-    const value = `${recapTitle}\n${recapText}\n${recapUrl}`;
-    let copied = false;
-
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(value);
-        copied = true;
-      }
-    } catch {
-      // Some browsers expose clipboard access but block it until permission is granted.
-    }
-
-    if (!copied) {
-      try {
-        copied = copyWithTextArea(value);
-      } catch {
-        // The status message below points to the visible link as a manual fallback.
-      }
-    }
-
-    showShareStatus(
-      copied
-        ? "Recap copied with results and link."
-        : "Select the recap link below to copy it."
-    );
+    await copy(`${recapTitle}\n${recapText}\n${recapUrl}`);
   }
 
   async function shareRecap() {
@@ -191,7 +140,6 @@ export function DraftRecap({
         text: recapText,
         url: recapUrl,
       });
-      showShareStatus("Recap ready to send.");
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       await copyRecap();
@@ -199,12 +147,12 @@ export function DraftRecap({
   }
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/70">
+    <section id="draft-recap" className="scroll-mt-40 overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/70">
       <div className="border-b border-neutral-800 bg-gradient-to-r from-emerald-950/35 via-neutral-900 to-cyan-950/25 p-5">
         <div className="flex flex-wrap items-start justify-between gap-5">
           <div>
             <p className="text-xs uppercase tracking-[0.2em] text-emerald-300">
-              Permanent draft archive
+              Draft archive
             </p>
             <h2 className="mt-1 text-2xl font-bold text-white">How room #{lobbyId} unfolded</h2>
             <p className="mt-2 text-sm text-neutral-400">
@@ -212,9 +160,13 @@ export function DraftRecap({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={saveDraft} disabled={!recapUrl}
+              className="min-h-11 rounded-lg border border-emerald-500/60 px-3 py-2 text-sm font-semibold text-emerald-100 hover:bg-emerald-500/15">
+              Save full draft (.txt)
+            </button>
             <a
               href={rematchHref}
-              className="rounded-lg bg-emerald-400 px-3 py-2 text-xs font-bold text-emerald-950 transition hover:bg-emerald-300"
+              className="inline-flex min-h-11 items-center rounded-lg bg-emerald-400 px-3 py-2 text-sm font-bold text-emerald-950 transition hover:bg-emerald-300"
             >
               Start a rematch
             </a>
@@ -225,11 +177,11 @@ export function DraftRecap({
           {[
             ["Picks made", completedPicks.toString()],
             ["Rounds", rounds ? rounds.toString() : "—"],
-            ["Skipped turns", skippedTurns.toString()],
-            ["Draft time", formatDuration(startedAt, completedAt)],
+            ["Skipped turns", recap.length ? skippedTurns.toString() : "—"],
+            [archiveTitle ? "Approx. time" : "Draft time", formatDuration(startedAt, completedAt)],
           ].map(([label, value]) => (
             <div key={label} className="rounded-xl border border-neutral-800 bg-neutral-950/55 p-3">
-              <dt className="text-[10px] uppercase tracking-wide text-neutral-500">{label}</dt>
+              <dt className="text-[11px] uppercase tracking-wide text-neutral-400">{label}</dt>
               <dd className="mt-1 text-sm font-semibold text-white">{value}</dd>
             </div>
           ))}
@@ -241,50 +193,42 @@ export function DraftRecap({
         >
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300">
-                Shareable final recap
-              </p>
               <h3
                 id={`share-recap-${draftType}-${lobbyId}`}
                 className="mt-1 text-sm font-semibold text-white"
               >
-                Send the whole result, not just a link
+                Share the draft
               </h3>
               <p className="mt-1 max-w-2xl text-xs leading-relaxed text-neutral-400">
-                Includes the format, player boards, pick total, award highlights,
-                and this permanent results page.
+                The summary includes the players, format, pick count and a link to the ballot.
               </p>
-              <p className="mt-2 truncate font-mono text-[10px] text-neutral-500">
+              <p className="mt-2 font-mono text-xs text-neutral-400 [overflow-wrap:anywhere]">
                 {recapUrl || recapRoute}
               </p>
             </div>
 
-            <div className="flex shrink-0 flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={copyRecap}
                 disabled={!recapUrl}
-                className="rounded-lg border border-emerald-500 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-100 transition hover:bg-emerald-500/25 disabled:cursor-wait disabled:opacity-50"
+                className="min-h-11 rounded-lg border border-emerald-500 bg-emerald-500/15 px-3 py-2 text-sm font-bold text-emerald-100 transition hover:bg-emerald-500/25 disabled:cursor-wait disabled:opacity-50"
               >
-                Copy Full Recap
+                Copy summary
               </button>
               {canShare && (
                 <button
                   type="button"
                   onClick={shareRecap}
-                  className="rounded-lg border border-neutral-700 bg-neutral-950/70 px-3 py-2 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-800"
+                  className="min-h-11 rounded-lg border border-neutral-700 bg-neutral-950/70 px-3 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"
                 >
-                  Share Recap
+                  Share
                 </button>
               )}
             </div>
           </div>
-          <p
-            aria-live="polite"
-            className="mt-2 min-h-4 text-xs text-emerald-300"
-          >
-            {shareStatus}
-          </p>
+          <p aria-live="polite" className="text-xs text-emerald-300">{copied && "Summary copied."}</p>
+          {fallback}
         </section>
       </div>
 
@@ -292,21 +236,15 @@ export function DraftRecap({
         {awards.length > 0 && (
           <section className="mb-8" aria-labelledby="draft-awards-heading">
             <div className="mb-4">
-              <p className="text-xs uppercase tracking-[0.18em] text-amber-400">
-                Automatic superlatives
-              </p>
               <h3
                 id="draft-awards-heading"
                 className="mt-1 text-lg font-semibold text-white"
               >
                 Draft Awards
               </h3>
-              <p className="mt-1 text-xs text-neutral-500">
-                Memorable moments selected from the permanent pick log.
-              </p>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
               {awards.map((award) => {
                 const color = colorStyleForColor(award.playerColor);
 
@@ -331,22 +269,22 @@ export function DraftRecap({
                       >
                         {!award.imageUrl && award.pickNumber}
                       </div>
-                      <div className="min-w-0 flex-1 p-3">
-                        <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-amber-400">
+                      <div className="min-w-0 flex-1 p-3 [overflow-wrap:anywhere]">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
                           {award.title}
                         </p>
-                        <p className="mt-1 truncate text-sm font-bold text-white">
+                        <p className="mt-1 text-sm font-bold text-white">
                           {award.characterName}
                         </p>
-                        <p className={`truncate text-xs ${color.text}`}>
+                        <p className={`text-sm ${color.text}`}>
                           {award.playerName}
                         </p>
-                        <p className="mt-1 truncate text-[10px] text-neutral-500">
+                        <p className="mt-1 text-xs text-neutral-400">
                           Pick {award.pickNumber} · {award.slot}
                         </p>
                       </div>
                     </div>
-                    <p className="border-t border-neutral-800 px-3 py-2 text-[10px] leading-relaxed text-neutral-500">
+                    <p className="border-t border-neutral-800 px-3 py-2 text-xs leading-relaxed text-neutral-400">
                       {award.description}
                     </p>
                   </article>
@@ -356,54 +294,75 @@ export function DraftRecap({
           </section>
         )}
 
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-neutral-500">Pick log</p>
-            <h3 className="mt-1 text-lg font-semibold text-white">Draft recap</h3>
-          </div>
-          {recap.length > 12 && (
+        <div id="pick-history" className="mb-4 flex min-h-11 scroll-mt-40 flex-wrap items-center justify-between gap-3">
+          <h3 className="text-lg font-semibold text-white">Pick history</h3>
+          {recap.length > 12 && !searching && (
             <button
               type="button"
+              aria-expanded={expanded}
+              aria-controls="draft-log"
               onClick={() => setExpanded((current) => !current)}
-              className="rounded-lg border border-neutral-700 px-3 py-2 text-xs text-neutral-300 transition hover:bg-neutral-800"
+              className="min-h-11 rounded-lg border border-neutral-700 px-3 py-2 text-sm text-neutral-300 transition hover:bg-neutral-800"
             >
-              {expanded ? "Show highlights" : `Show all ${recap.length} turns`}
+              {expanded ? "Show first 12" : `Show all ${recap.length} turns`}
             </button>
           )}
         </div>
 
+        {recap.length > 0 && (
+          <div className="mb-4">
+            <label htmlFor="find-pick" className="block text-sm text-neutral-300">
+              Find a player, pick, category or number
+            </label>
+            <div className="mt-2 flex items-center gap-2">
+              <input id="find-pick" type="search" value={query} onChange={e => setQuery(e.target.value)}
+                placeholder={draftType === "pokemon" ? "Try Pikachu or #5" : "Try Haruhi or #5"}
+                className="min-h-11 min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-base text-white placeholder:text-neutral-500 focus:border-emerald-400"/>
+              {searching && <button type="button" className="min-h-11 px-2 text-sm text-emerald-300 underline"
+                onClick={() => setQuery("")}>Clear</button>}
+            </div>
+            <p role="status" className="mt-2 text-sm text-neutral-300">
+              {searching && (visibleEntries.length
+                ? `${visibleEntries.length} of ${recap.length} turns`
+                : "No matching turns. Try another name or pick number.")}
+            </p>
+          </div>
+        )}
         {recap.length ? (
-          <ol className="grid gap-3 md:grid-cols-2">
+          <ol id="draft-log" className="grid gap-3 md:grid-cols-2">
             {visibleEntries.map((entry) => {
-              const color = colorStyleForColor(entry.player?.color);
+              const color = colorStyleForColor(entry.playerColor);
               return (
                 <li
-                  key={`${entry.pickNumber}-${entry.playerIndex}-${entry.slot}`}
+                  key={entry.eventNumber}
+                  value={entry.eventNumber}
                   className={`flex gap-3 rounded-xl border bg-neutral-950/75 p-3 ${color.border}`}
                 >
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-xs font-black text-neutral-300">
-                    {entry.pickNumber}
+                  <div className="flex h-10 min-w-10 shrink-0 items-center justify-center rounded-full bg-neutral-900 px-1 text-xs font-black text-neutral-300">
+                    {entry.isSkip ? "Skip" : "#" + entry.pickNumber}
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-[10px] uppercase tracking-wide text-neutral-500">
-                      Round {entry.round} · {entry.slot === "AUTO_SKIP" ? "No selection" : entry.slot}
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                    <p className="text-[11px] uppercase tracking-wide text-neutral-400">
+                      {entry.round != null ? `Round ${entry.round}` : `Turn ${entry.eventNumber}`} · {entry.slot}
                     </p>
-                    <p className={`mt-1 truncate text-sm font-semibold ${color.text}`}>
-                      {entry.player?.name || `Player ${entry.playerIndex + 1}`}
+                    <p className={`mt-1 text-sm font-semibold ${color.text}`}>
+                      {entry.playerName}
                     </p>
-                    <p className="truncate text-sm text-white">
-                      {entry.skipped ? "Turn skipped when the clock expired" : entry.char.name.full}
-                    </p>
+                    <p className="text-sm text-white">{entry.characterName}</p>
                   </div>
                 </li>
               );
             })}
           </ol>
         ) : (
-          <p className="rounded-xl border border-dashed border-neutral-800 p-5 text-sm leading-relaxed text-neutral-500">
+          <p className="rounded-xl border border-dashed border-neutral-800 p-5 text-sm leading-relaxed text-neutral-400">
             This draft’s final boards are preserved, but it predates the detailed pick log.
           </p>
         )}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-emerald-300">
+          <a href="#final-boards" className="inline-flex min-h-11 items-center hover:underline">↑ Back to boards</a>
+          <a href="#draft-recap" className="inline-flex min-h-11 items-center hover:underline">Save or share ↑</a>
+        </div>
       </div>
     </section>
   );
