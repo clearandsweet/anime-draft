@@ -109,3 +109,19 @@ export function excludedWords(card: CnCard): string[] {
 }
 
 export const cardById = new Map(CARDS.map((card) => [card.id, card]));
+
+function searchText(value: string) {
+  return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[.#·]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+const cardIndex = new Map(CARDS.map(card => {
+  const set = SETS[card.set];
+  return [card.id, searchText([card.name, card.no, card.artist, card.rarity, set.name, set.code, set.line].join(" "))];
+}));
+
+export function findBinderCards(query: string, line: Line | "All" = "All") {
+  const tokens = searchText(query).split(" ").filter(Boolean);
+  return CARDS.filter(card => (line === "All" || SETS[card.set].line === line)
+    && tokens.every(token => cardIndex.get(card.id)?.includes(token)));
+}

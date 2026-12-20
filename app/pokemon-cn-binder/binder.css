@@ -82,8 +82,13 @@
 .cnb-legend .up { color: var(--up); font-weight: 700; }
 .cnb-legend .down { color: var(--down); font-weight: 700; }
 .cnb-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.cnb-search { flex: 1 1 280px; min-width: 0; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 16px; color: var(--ink); background: var(--sleeve); }
+.cnb-search::placeholder { color: var(--muted); }
+.cnb-text-button { padding: 8px; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.cnb-wrap :is(button, a, input):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.cnb-nav:disabled { display: none; }
 .cnb-filters { display: flex; flex-wrap: wrap; gap: 8px; }
-.cnb-filters button { font-weight: 500; font-size: 13px; background: var(--sleeve); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+.cnb-filters button { min-height: 40px; font-weight: 500; font-size: 13px; background: var(--sleeve); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
 .cnb-filters button[aria-pressed="true"] { background: var(--ink); color: var(--vinyl); border-color: var(--ink); }
 .cnb-status { font-family: var(--mono); font-size: 11.5px; color: var(--muted); letter-spacing: 0.04em; }
 
@@ -123,7 +128,7 @@
 
 .cnb-chip { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; background: var(--chip-bg); color: var(--chip-fg); border-radius: 6px; padding: 5px 8px; font-variant-numeric: tabular-nums; min-width: 0; }
 .cnb-chip strong { font: 700 clamp(12px, 2.6vw, 16px) / 1.1 var(--display); white-space: nowrap; display: inline-flex; align-items: baseline; gap: 4px; }
-.cnb-chip > span { font: 500 clamp(9px, 1.7vw, 11px) / 1.1 var(--mono); opacity: 0.75; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cnb-chip > span { font: 500 clamp(9px, 1.7vw, 11px) / 1.1 var(--mono); opacity: 0.75; text-transform: uppercase; letter-spacing: 0.04em; white-space: normal; text-align: right; overflow-wrap: anywhere; }
 .cnb-chip .tr { font-size: 0.72em; line-height: 1; }
 .cnb-chip .tr.up { color: var(--chip-up); }
 .cnb-chip .tr.down { color: var(--chip-down); }
@@ -231,6 +236,12 @@
 .cnb-foot { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; max-width: 72ch; }
 
 @media (max-width: 680px) {
+  .cnb-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); width: 100%; }
+  .cnb-filters button { padding-inline: 5px; }
+  .cnb-chip { flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; }
+  .cnb-chip strong { white-space: normal; flex-wrap: wrap; justify-content: center; text-align: center; }
+  .cnb-chip > span { text-align: center; line-height: 1.25; }
+  .cnb-chip small { display: block; font-size: inherit; }
   .cnb-lb { padding-top: calc(env(safe-area-inset-top, 0px) + 12px); }
   .cnb-lb-inner { grid-template-columns: 1fr; padding: 18px; gap: 18px; }
   .cnb-lb .cnb-card { max-width: 250px; margin: 0 auto; position: relative; }

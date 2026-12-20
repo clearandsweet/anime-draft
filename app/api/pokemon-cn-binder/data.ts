@@ -44,13 +44,16 @@ export type MarketResponse = {
   cards: Record<string, CardMarket>;
 };
 
-// PriceCharting rate-limits bursts, so its pages are read two at a time with one polite retry.
+// Only two lookups at once. A rate limit pauses all pending misses for this
+// process. Cached prices and the other provider remain available.
 let pcActive = 0;
+let pcRetryAt = 0;
 const pcQueue: (() => void)[] = [];
 async function pcSlot<T>(work: () => Promise<T>): Promise<T> {
   if (pcActive >= 2) await new Promise<void>((resolve) => pcQueue.push(resolve));
   pcActive++;
   try {
+    if (Date.now() < pcRetryAt) throw new Error("PriceCharting is rate-limited.");
     return await work();
   } finally {
     pcActive--;
@@ -58,23 +61,20 @@ async function pcSlot<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 function priceCharting(card: CnCard): Promise<PriceChartingData> {
   return cached(`cnbinder:pc:v1:${card.id}`, TTL, () =>
     pcSlot(async () => {
-      for (let attempt = 0; ; attempt++) {
-        const response = await fetch(PC_BASE + card.pc, {
-          headers: { "User-Agent": UA, Accept: "text/html" },
-          signal: AbortSignal.timeout(15_000),
-        });
-        if (response.status === 429 && attempt === 0) {
-          await pause(2_500);
-          continue;
-        }
-        if (!response.ok) throw new Error(`PriceCharting answered ${response.status}.`);
-        return parsePriceCharting(await response.text(), 40);
+      const response = await fetch(PC_BASE + card.pc, {
+        headers: { "User-Agent": UA, Accept: "text/html" },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (response.status === 429) {
+        const wait = response.headers.get("Retry-After")?.trim() || "";
+        const deadline = /^\d+$/.test(wait) ? Date.now() + Number(wait) * 1000 : Date.parse(wait);
+        pcRetryAt = Math.max(pcRetryAt, Date.now() + 30_000, Number.isFinite(deadline) ? deadline : Date.now() + 120_000);
       }
+      if (!response.ok) throw new Error(`PriceCharting answered ${response.status}.`);
+      return parsePriceCharting(await response.text(), 40);
     })
   );
 }

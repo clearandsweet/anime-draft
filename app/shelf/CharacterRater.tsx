@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { readApiResponse } from "../lib/apiResponse";
 import { RATING_MAX, RATING_MIN, type CharacterResult, type WorkResult } from "../lib/shelf/characters";
 
@@ -23,21 +23,23 @@ export default function CharacterRater({ ratings, onRate, quickPicks }: {
   const [characters, setCharacters] = useState<Character[] | null>(null);
   const [loadingCharacters, setLoadingCharacters] = useState(false);
   const [error, setError] = useState("");
+  const castRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => castRequest.current?.abort(), []);
 
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       const q = query.trim();
-      if (q.length < 2) { setWorks([]); return; }
+      if (q.length < 2) return;
       setSearching(true);
       setError("");
       try {
         const response = await fetch(`/api/shelf/characters?kind=${kind}&q=${encodeURIComponent(q)}`, { signal: controller.signal });
         const data = await readApiResponse<{ works?: WorkResult[]; error?: string }>(response);
         if (!response.ok || !data.works) throw new Error(data.error || "Search failed.");
-        setWorks(data.works);
+        if (!controller.signal.aborted) setWorks(data.works);
       } catch (caught) {
-        if ((caught as Error).name !== "AbortError") setError(caught instanceof Error ? caught.message : "Search failed.");
+        if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : "Search failed.");
       } finally {
         if (!controller.signal.aborted) setSearching(false);
       }
@@ -45,20 +47,35 @@ export default function CharacterRater({ ratings, onRate, quickPicks }: {
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [query, kind]);
 
+  function changeSearch(nextQuery: string, nextKind: Kind) {
+    castRequest.current?.abort();
+    setQuery(nextQuery);
+    setKind(nextKind);
+    setWorks([]);
+    setWork(null);
+    setCharacters(null);
+    setSearching(nextQuery.trim().length >= 2);
+    setLoadingCharacters(false);
+    setError("");
+  }
+
   async function pick(next: WorkResult) {
+    castRequest.current?.abort();
+    const controller = new AbortController();
+    castRequest.current = controller;
     setWork(next);
     setCharacters(null);
     setLoadingCharacters(true);
     setError("");
     try {
-      const response = await fetch(`/api/shelf/characters?source=${next.source}&id=${encodeURIComponent(next.id)}`);
+      const response = await fetch(`/api/shelf/characters?source=${next.source}&id=${encodeURIComponent(next.id)}`, { signal: controller.signal });
       const data = await readApiResponse<{ characters?: Character[]; error?: string }>(response);
       if (!response.ok || !data.characters) throw new Error(data.error || "Characters could not be loaded.");
-      setCharacters(data.characters);
+      if (!controller.signal.aborted) setCharacters(data.characters);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Characters could not be loaded.");
+      if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : "Characters could not be loaded.");
     } finally {
-      setLoadingCharacters(false);
+      if (!controller.signal.aborted) setLoadingCharacters(false);
     }
   }
 
@@ -75,7 +92,7 @@ export default function CharacterRater({ ratings, onRate, quickPicks }: {
       <div className="shelf-rater-search">
         <div className="shelf-seg" role="radiogroup" aria-label="Look up">
           {(["show", "game"] as Kind[]).map((id) => (
-            <button type="button" key={id} role="radio" aria-checked={kind === id} onClick={() => { setKind(id); setWorks([]); }}>
+            <button type="button" key={id} role="radio" aria-checked={kind === id} onClick={() => { if (id !== kind) changeSearch(query, id); }}>
               {id === "show" ? "Show" : "Game"}
             </button>
           ))}
@@ -84,7 +101,8 @@ export default function CharacterRater({ ratings, onRate, quickPicks }: {
           <span>{kind === "show" ? "Find a show" : "Find a game"}</span>
           <input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            type="search"
+            onChange={(event) => changeSearch(event.target.value, kind)}
             placeholder={kind === "show" ? "Madoka, Frieren, Spice and Wolf…" : "Elden Ring, NieR: Automata, Touhou…"}
             autoComplete="off"
           />
@@ -101,7 +119,10 @@ export default function CharacterRater({ ratings, onRate, quickPicks }: {
         </div>
       ) : null}
 
-      {searching ? <p className="shelf-count">Searching…</p> : null}
+      {searching ? <p className="shelf-count" role="status">Searching…</p> : null}
+      {!searching && !error && query.trim().length >= 2 && !works.length ? (
+        <p className="shelf-count" role="status">No matches. Try another title.</p>
+      ) : null}
       {works.length ? (
         <ul className="shelf-works">
           {works.map((w) => (

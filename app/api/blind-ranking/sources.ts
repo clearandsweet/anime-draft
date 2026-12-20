@@ -1,4 +1,5 @@
 import { anilistRequest } from "../../lib/anilist";
+import { readMalList } from "../../lib/malList";
 import {
   BlindRankingItem,
   BlindRankingMode,
@@ -8,9 +9,6 @@ import {
   mergeBlindRankingCandidates,
   selectBlindRankingItems,
 } from "../../lib/blindRanking";
-
-
-const MAL_LIST_URL = "https://myanimelist.net/animelist";
 
 type AniListMedia = {
   id: number;
@@ -162,29 +160,12 @@ function normalizeMalAnime(anime: MalPublicEntry): BlindRankingItem {
   };
 }
 
-async function fetchMalStatus(username: string, status: number) {
-  const url = new URL(`${MAL_LIST_URL}/${encodeURIComponent(username)}/load.json`);
-  url.searchParams.set("status", String(status));
-  url.searchParams.set("offset", "0");
-  const response = await fetch(url, {
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(20_000),
-  });
-  if ([400, 403, 404].includes(response.status)) {
-    throw new Error(`MyAnimeList user ${username} was not found or has a private list.`);
-  }
-  if (!response.ok) {
-    throw new Error(`MyAnimeList could not be reached (${response.status}).`);
-  }
-  return (await response.json()) as MalPublicEntry[];
-}
-
 async function loadMal(username: string, statuses: BlindRankingStatus[]) {
   const cleaned = cleanUsername(username);
   const byId = new Map<number, BlindRankingItem>();
   for (const selectedStatus of statuses) {
     const status = MAL_STATUS_MAP[selectedStatus];
-    const entries = await fetchMalStatus(cleaned, status);
+    const entries = await readMalList<MalPublicEntry>(cleaned, status);
     for (const entry of entries) {
       if (entry?.anime_id) {
         byId.set(entry.anime_id, normalizeMalAnime(entry));

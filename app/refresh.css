@@ -66,6 +66,17 @@ body { background: #edf0e9; }
 .blind-page .blind-primary-action { background: #214d3d; color: #fffdf2; border-color: #214d3d; box-shadow: none; }
 .blind-page .blind-primary-action:hover { background: #34694f; }
 .blind-footer { font-size: .875rem; }
+.blind-page .blind-rank-slot.filled:disabled { opacity: 1; cursor: default; }
+.blind-page .blind-ranked-item strong { white-space: normal; overflow-wrap: anywhere; line-height: 1.18; }
+.blind-page .blind-ranked-item small { color: #43564b; }
+.blind-game-shell.complete .blind-ranked-item small { white-space: normal; overflow-wrap: anywhere; }
+.blind-page .blind-current-card h2 { overflow-wrap: anywhere; }
+.blind-page .blind-empty-slot { color: #506359; }
+.blind-page .blind-game-shell { scroll-margin-top: 1rem; }
+@media (max-width: 600px) {
+  .blind-page .blind-ranked-item > span { padding: .55rem .6rem; }
+  .blind-page .blind-ranked-item strong { font-size: .95rem; }
+}
 /* Draft setup uses the same paper and ink, preserving its existing controls. */
 .club-draft-page { background: #edf0e9 !important; }
 .club-draft-page main { max-width: 1240px; }

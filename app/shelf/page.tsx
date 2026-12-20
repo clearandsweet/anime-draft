@@ -73,13 +73,25 @@ export default function ShelfPage() {
   const [live, setLive] = useState<ShelfFigure[]>([]);
   const [liveState, setLiveState] = useState<LiveState>({ done: {}, pending: [] });
   const generation = useRef(0);
+  const session = useRef<AbortController | null>(null);
+  const [ratingError, setRatingError] = useState(false);
+
+  useEffect(() => () => {
+    generation.current++;
+    session.current?.abort();
+  }, []);
 
   async function load(nextService: Service, nextUser: string) {
     const run = ++generation.current;
+    session.current?.abort();
+    const controller = new AbortController();
+    session.current = controller;
+    setLiveState(prev => ({ ...prev, pending: [] }));
     setLoading(true);
     setError("");
     try {
       const response = await fetch("/api/shelf", {
+        signal: controller.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // Ratings help the server pick which of a big franchise's figures to send.
@@ -90,6 +102,7 @@ export default function ShelfPage() {
       if (run !== generation.current) return;
       setShelf(data);
       setLive([]);
+      setOpen(new Set());
       setLiveState({ done: {}, pending: [] });
       setShow("all");
       setLimit(PAGE);
@@ -105,6 +118,8 @@ export default function ShelfPage() {
 
   /** Asks the live search for a few shows at a time, best scored first, adding figures as they come. */
   async function searchLive(source: Shelf, ids: string[], run = generation.current) {
+    const signal = session.current?.signal;
+    if (signal?.aborted || run !== generation.current) return;
     const byId = new Map(source.shows.map((s) => [s.id, s]));
     const queue = ids.filter((id) => byId.has(id));
     if (!queue.length) return;
@@ -115,6 +130,7 @@ export default function ShelfPage() {
         let results: Record<string, number | "error">;
         try {
           const response = await fetch("/api/shelf/figures", {
+            signal,
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ shows: batch.map(({ id, score, terms, cast }) => ({ id, score, terms, cast })) }),
@@ -123,7 +139,11 @@ export default function ShelfPage() {
           if (!response.ok || !data.figures) throw new Error(data.error || "Search failed.");
           if (run !== generation.current) return;
           setLive((prev) => [...prev, ...data.figures!]);
-          results = Object.fromEntries((data.searched ?? []).map((s) => [s.id, s.error ? "error" : s.found]));
+          const checked = new Map((data.searched ?? []).map(s => [s.id, s]));
+          results = Object.fromEntries(batch.map(({ id }) => {
+            const result = checked.get(id);
+            return [id, !result || result.error ? "error" : result.found];
+          }));
         } catch {
           results = Object.fromEntries(batch.map((s) => [s.id, "error" as const]));
         }
@@ -141,7 +161,12 @@ export default function ShelfPage() {
   useEffect(() => {
     try {
       const saved = JSON.parse(window.localStorage.getItem(RATINGS_KEY) || "{}");
-      if (saved && typeof saved === "object") { ratingsRef.current = saved; setRatings(saved); }
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+        const valid = Object.fromEntries(Object.entries(saved as Record<string, StoredRating>)
+          .filter(([, entry]) => entry && typeof entry.name === "string" && Number.isFinite(entry.rating)));
+        ratingsRef.current = valid;
+        setRatings(valid);
+      }
     } catch {}
     const params = new URLSearchParams(window.location.search);
     const user = params.get("user");
@@ -159,7 +184,10 @@ export default function ShelfPage() {
     if (value) next[key] = value; else delete next[key];
     ratingsRef.current = next;
     setRatings(next);
-    try { window.localStorage.setItem(RATINGS_KEY, JSON.stringify(next)); } catch {}
+    try {
+      window.localStorage.setItem(RATINGS_KEY, JSON.stringify(next));
+      setRatingError(false);
+    } catch { setRatingError(true); }
   }
 
   const showsById = useMemo(() => new Map((shelf?.shows ?? []).map((s) => [s.id, s])), [shelf]);
@@ -221,8 +249,9 @@ export default function ShelfPage() {
 
   const picks = useMemo(() => {
     if (!eligible.length) return null;
-    const value = eligible.filter((f) => f.result.value !== null).sort((a, b) => (b.result.value ?? 0) - (a.result.value ?? 0))[0];
-    const scale = eligible.find((f) => (f.tier === "A" || f.tier === "B") && f.result.price !== null && f.result.price <= 100);
+    const value = eligible.reduce<ScoredFigure | undefined>((best, figure) =>
+      figure.result.value != null && (!best || figure.result.value > best.result.value!) ? figure : best, undefined);
+    const scale = eligible.find((f) => (f.tier === "A" || f.tier === "B") && f.result.price !== null && f.result.price < 100);
     return { overall: eligible[0], value, scale };
   }, [eligible]);
 
@@ -259,7 +288,7 @@ export default function ShelfPage() {
           className="shelf-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (username.trim()) void load(service, username.trim());
+            if (!loading && username.trim()) void load(service, username.trim());
           }}
         >
           <div className="shelf-seg" role="radiogroup" aria-label="List site">
@@ -280,7 +309,8 @@ export default function ShelfPage() {
         {error ? <p className="shelf-error" role="alert">{error}</p> : null}
       </header>
 
-      {shelf ? (
+      {ratingError && <p className="shelf-error" role="status">Storage is unavailable. Your new ratings will last until you close or reload this page.</p>}
+      {shelf && !loading ? (
         <>
           <div className="shelf-status">
             <span><b>{shelf.entryCount.toLocaleString("en-US")}</b> entries on {shelf.username}&apos;s {SERVICE_NAMES[shelf.service]}</span>
@@ -405,7 +435,17 @@ export default function ShelfPage() {
               ) : null}
               {!shown.length ? (
                 <p className="shelf-empty">
-                  Nothing matches these filters. Widen the types, clear the max price, or turn off “For sale now” to see sold-out figures too.
+                  Nothing matches these filters.{" "}
+                  <button type="button" className="shelf-link" onClick={() => {
+                    setTypes(new Set(TYPE_FILTERS.map(t => t.id)));
+                    setConditions(new Set(["new", "pre-owned"]));
+                    setShow("all");
+                    setMaxPrice("");
+                    setBuyable(true);
+                    setVariety(true);
+                    setSort("overall");
+                    setLimit(PAGE);
+                  }}>Reset filters</button>
                 </p>
               ) : null}
               {liveLeft.length ? <LiveMore count={liveLeft.length} name={shelf.liveSearch!} onClick={() => void searchLive(shelf, liveLeft.map((s) => s.id))} /> : null}
@@ -622,11 +662,11 @@ function ShowList({ shows, counts, best, liveName, liveState, onPicks, onSearch 
                 <span>{plural(count, "figure")}</span>
                 {count && s.score > 0 ? <button type="button" onClick={() => onPicks(s.id)}>See picks</button> : null}
                 {liveName && s.score > 0 ? (
-                  status === undefined
-                    ? liveState.pending.includes(s.id)
-                      ? <em>Searching {liveName}…</em>
-                      : <button type="button" onClick={() => onSearch(s.id)}>Search {liveName}</button>
-                    : <em>{status === "error" ? `${liveName} failed` : `${liveName}: ${status}`}</em>
+                  liveState.pending.includes(s.id)
+                    ? <em>Searching {liveName}…</em>
+                    : status === undefined || status === "error"
+                      ? <button type="button" onClick={() => onSearch(s.id)}>{status === "error" ? "Retry" : "Search"} {liveName}</button>
+                      : <em>{liveName} · {status}</em>
                 ) : null}
               </div>
             </li>

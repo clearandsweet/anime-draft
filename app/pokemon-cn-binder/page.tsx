@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CARDS, SETS, type CnCard, type Line } from "../lib/chinaBinder/cards";
+import { CARDS, SETS, findBinderCards, type CnCard, type Line } from "../lib/chinaBinder/cards";
 import type { Direction, Sale, Trend } from "../lib/chinaBinder/market";
 import type { CardMarket, MarketResponse } from "../api/pokemon-cn-binder/data";
 
@@ -184,6 +184,8 @@ function PriceMoves({ card, market, today }: { card: CnCard; market: CardMarket;
 
 export default function ChinaBinderPage() {
   const [filter, setFilter] = useState<(typeof LINES)[number]>("All");
+  const [query, setQuery] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [market, setMarket] = useState<MarketResponse | null>(null);
   const [status, setStatus] = useState<"loading" | "live" | "offline">("loading");
   const [open, setOpen] = useState<number | null>(null);
@@ -192,22 +194,40 @@ export default function ChinaBinderPage() {
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(FILTER_KEY);
-      if (saved && (LINES as string[]).includes(saved)) setFilter(saved as (typeof LINES)[number]);
-    } catch {}
+    const frame = requestAnimationFrame(() => {
+      try {
+        const saved = localStorage.getItem(FILTER_KEY);
+        if (saved && (LINES as string[]).includes(saved)) setFilter(saved as (typeof LINES)[number]);
+      } catch { /* A blocked preference should not prevent browsing. */ }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
-    fetch("/api/pokemon-cn-binder/market")
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 62_000);
+    fetch("/api/pokemon-cn-binder/market", { signal: controller.signal, cache: attempt ? "reload" : "default" })
       .then(async (res) => {
         if (!res.ok) throw new Error();
         const data = (await res.json()) as MarketResponse;
-        if (!cancelled) { setMarket(data); setStatus("live"); }
+        if (!data?.cards || !data.updatedAt) throw new Error();
+        if (!cancelled) {
+          setMarket(data);
+          setStatus(CARDS.some(card => headline(card, data.cards[card.id])?.live) ? "live" : "offline");
+        }
       })
-      .catch(() => { if (!cancelled) setStatus("offline"); });
-    return () => { cancelled = true; };
-  }, []);
+      .catch(() => { if (!cancelled) setStatus("offline"); })
+      .finally(() => window.clearTimeout(timer));
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [attempt]);
 
-  const view = useMemo(() => CARDS.filter((c) => filter === "All" || SETS[c.set].line === filter), [filter]);
+  const matches = useMemo(() => findBinderCards(query), [query]);
+  const view = useMemo(() => matches.filter(c => filter === "All" || SETS[c.set].line === filter), [matches, filter]);
   const pages = useMemo(() => {
     const out: CnCard[][] = [];
     for (let i = 0; i < view.length; i += 9) out.push(view.slice(i, i + 9));
@@ -232,6 +252,7 @@ export default function ChinaBinderPage() {
 
   useEffect(() => {
     if (open === null) return;
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     dialogRef.current?.querySelector<HTMLButtonElement>(".cnb-close")?.focus();
     const onKey = (e: KeyboardEvent) => {
@@ -246,13 +267,15 @@ export default function ChinaBinderPage() {
       }
     };
     document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = previousOverflow; };
   }, [open, showMoves, close, openCard]);
 
+  const currentPrices = CARDS.filter(c => headline(c, market?.cards[c.id])?.live).length;
+  const partial = Object.values(market?.cards ?? {}).filter(c => c.errors.length > 0).length;
   const statusText =
     status === "loading" ? "Loading live prices…"
-    : status === "offline" ? "Live prices unavailable. Showing prices researched 25 Nov 2026."
-    : `Live prices · updated ${new Date(market!.updatedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+    : status === "offline" ? "Live prices unavailable. Reference prices are from 25 Nov 2026."
+    : `Prices available for ${currentPrices} of ${CARDS.length}${partial ? ` · ${partial} with missing sources` : ""} · checked ${new Date(market!.updatedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
 
   const card = open !== null ? view[open] : null;
   const cardMarket = card ? market?.cards[card.id] : undefined;
@@ -266,7 +289,7 @@ export default function ChinaBinderPage() {
         <div className="cnb-eyebrow">Simplified Chinese · 简体中文 · art not printed in English or Japanese</div>
         <h1>China-only <span>IR &amp; SIR</span> binder</h1>
         <p className="cnb-lede">
-          {CARDS.length} Pokémon cards whose artwork exists only in the Simplified Chinese TCG: the Gem Pack line (CBB1C–CBB7C), the 151C Pikachu art rares and the China-only Special Art Rares. Tap a card to open it. Each pocket shows its US eBay price and which way it moved over the last two weeks.
+          Browse {CARDS.length} illustrations exclusive to the Simplified Chinese TCG, from Gem Packs to the 151C Pikachu cards. Open a card for its artist, price sources and 14-day changes.
         </p>
         <div className="cnb-legend">
           <span><b>RAW · SOLD</b> ungraded, from eBay sales</span>
@@ -275,18 +298,41 @@ export default function ChinaBinderPage() {
           <span><b>▬</b> within 2%</span>
         </div>
         <div className="cnb-toolbar">
+          <input
+            className="cnb-search"
+            type="search"
+            aria-label="Search by card, set, number or illustrator"
+            placeholder="Card, set, number or illustrator"
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+          />
           <div className="cnb-filters" role="group" aria-label="Filter by product line">
             {LINES.map((line) => (
               <button key={line} type="button" aria-pressed={filter === line} onClick={() => choose(line)}>
-                {line} · {line === "All" ? CARDS.length : CARDS.filter((c) => SETS[c.set].line === line).length}
+                {line} · {line === "All" ? matches.length : matches.filter((c) => SETS[c.set].line === line).length}
               </button>
             ))}
           </div>
-          <span className="cnb-status" role="status">{statusText}</span>
+        </div>
+        <div className="cnb-status" role="status">
+          {query.trim() && <span>{view.length} {view.length === 1 ? "match" : "matches"} · </span>}
+          {statusText}
+          {status === "offline" && (
+            <button type="button" className="cnb-text-button" onClick={() => {
+              setStatus("loading");
+              setAttempt(value => value + 1);
+            }}>Retry prices</button>
+          )}
         </div>
       </header>
 
       <main aria-label="Binder pages" style={{ display: "flex", flexDirection: "column", gap: 26 }}>
+        {!view.length && (
+          <div className="cnb-page">
+            No cards match these filters.
+            <button type="button" className="cnb-text-button" onClick={() => { setQuery(""); choose("All"); }}>Show all cards</button>
+          </div>
+        )}
         {pages.map((page, pi) => {
           const codes = [...new Set(page.map((c) => SETS[c.set].code))];
           return (
@@ -300,13 +346,14 @@ export default function ChinaBinderPage() {
                   const m = market?.cards[c.id];
                   const h = headline(c, m);
                   const dir = m?.trend.dir ?? "none";
+                  const reference = h && !h.live;
                   return (
                     <button
                       key={c.id}
                       type="button"
                       className="cnb-pocket"
                       onClick={() => openCard(pi * 9 + j)}
-                      aria-label={`${c.name} ${c.rarity}, ${SETS[c.set].name} ${c.no}. ${h ? `${h.price} ${h.basis}` : "No US sale found"}${m && m.trend.pct !== null ? `. ${m.trend.label}` : ""}`}
+                      aria-label={`${c.name} ${c.rarity}, ${SETS[c.set].name} ${c.no}. ${h ? `${h.price} ${h.basis}${reference ? ", reference price" : ""}` : "Price unavailable"}${m && m.trend.pct !== null ? `. ${m.trend.label}` : ""}`}
                     >
                       <span className="cnb-card">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -317,7 +364,7 @@ export default function ChinaBinderPage() {
                           {h ? h.price : "—"}
                           {dir !== "none" && <span className={`tr ${dir}`} aria-hidden="true">{ARROW[dir]}</span>}
                         </strong>
-                        <span>{h ? h.basis : "no US sale yet"}</span>
+                        <span>{h ? <>{h.basis}{reference && <small> · Nov 2026</small>}</> : "no price"}</span>
                       </span>
                       <span className="cnb-cap"><b>{c.name}</b> <span className="set">· {SETS[c.set].name}</span></span>
                     </button>
@@ -342,11 +389,11 @@ export default function ChinaBinderPage() {
         <div className="cnb-lb" role="dialog" aria-modal="true" aria-labelledby="cnb-title" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
           <div className="cnb-lb-inner" ref={dialogRef}>
             <button className="cnb-close" type="button" aria-label="Close" onClick={close}>×</button>
-            <button className="cnb-nav cnb-prev" type="button" aria-label="Previous card" onClick={() => openCard(open! - 1, showMoves)}>‹</button>
-            <button className="cnb-nav cnb-next" type="button" aria-label="Next card" onClick={() => openCard(open! + 1, showMoves)}>›</button>
+            <button disabled={view.length < 2} className="cnb-nav cnb-prev" type="button" aria-label="Previous card" onClick={() => openCard(open! - 1, showMoves)}>‹</button>
+            <button disabled={view.length < 2} className="cnb-nav cnb-next" type="button" aria-label="Next card" onClick={() => openCard(open! + 1, showMoves)}>›</button>
             <span className="cnb-card">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`/pokemon-cn-binder/cards/${card.img}.webp`} alt={`${card.name} ${set.code} ${card.no}, Simplified Chinese ${card.rarity}`} width={700} height={977} />
+              <img key={card.id} src={`/pokemon-cn-binder/cards/${card.img}.webp`} alt={`${card.name} ${set.code} ${card.no}, Simplified Chinese ${card.rarity}`} width={700} height={977} />
             </span>
             <div className="cnb-info">
               <div className="cnb-eyebrow">{set.line} · {set.line === "Gem Packs" ? "Gem Pack illustration rare" : RARITY_NAME[card.rarity]}</div>
@@ -362,7 +409,7 @@ export default function ChinaBinderPage() {
               <div className="cnb-price">
                 <div className="cnb-price-top">
                   <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <span className="basis">eBay US · {cardHead ? cardHead.basis : "no sales yet"}</span>
+                    <span className="basis">eBay US · {cardHead ? cardHead.basis : "no price available"}</span>
                     <span className="big">{cardHead ? cardHead.price : "—"}</span>
                   </div>
                   {cardMarket && (
@@ -379,7 +426,10 @@ export default function ChinaBinderPage() {
                     </button>
                   )}
                 </div>
-                <p>{cardHead ? cardHead.detail : "I found no reliable US sale for this card yet."}{status === "loading" ? " Loading live prices…" : ""}</p>
+                <p>{cardHead ? cardHead.detail : "No reliable price is available for this card."}{status === "loading" ? " Loading live prices…" : ""}</p>
+                {cardMarket && !cardMarket.pc && cardMarket.errors.length > 0 && (
+                  <p>Sold-price data is temporarily unavailable.</p>
+                )}
               </div>
 
               {showMoves && cardMarket && market && (

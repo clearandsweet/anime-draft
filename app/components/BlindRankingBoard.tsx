@@ -1,15 +1,17 @@
 "use client";
 
-import { BlindRankingItem } from "../lib/blindRanking";
+import { useEffect, useRef, useState } from "react";
+import type { BlindRankingItem } from "../lib/blindRanking";
 
 function Artwork({ item, compact = false }: { item: BlindRankingItem; compact?: boolean }) {
-  if (!item.image) {
+  const [failed, setFailed] = useState("");
+  if (!item.image || failed === item.image) {
     return <div className={`blind-artwork-fallback ${compact ? "compact" : ""}`}>?</div>;
   }
   return (
     // External list artwork comes from AniList or MyAnimeList and is not transformed.
     // eslint-disable-next-line @next/next/no-img-element
-    <img key={item.id} src={item.image} alt="" draggable={false} decoding="async" />
+    <img key={item.id} src={item.image} alt="" draggable={false} decoding="async" onError={() => setFailed(item.image)} />
   );
 }
 
@@ -32,8 +34,17 @@ export default function BlindRankingBoard({
   complete: boolean;
   roomNote?: string;
 }) {
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // A long setup form can leave the first reveal above the viewport.
+    const game = panel.current;
+    if (!game) return;
+    const top = game.getBoundingClientRect().top;
+    if (top < 0 || top > window.innerHeight / 3) game.scrollIntoView({ block: "start" });
+  }, [complete]);
+
   return (
-    <section className={`blind-game-shell ${complete ? "complete" : ""}`}>
+    <section ref={panel} className={`blind-game-shell ${complete ? "complete" : ""}`}>
       <div className="blind-reveal-panel" aria-live="polite">
         {complete ? (
           <div className="blind-finish-mark">
@@ -62,8 +73,7 @@ export default function BlindRankingBoard({
               </div>
             </article>
             <p className="blind-drag-hint">
-              Drag the card to an open slot, or tap a slot. Once placed, it is
-              locked—and the next reveal appears.
+              Drag the card or tap an open slot. Each choice is final.
             </p>
           </>
         ) : (

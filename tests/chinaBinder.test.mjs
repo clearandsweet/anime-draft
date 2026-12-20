@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CARDS, excludedWords } from '../app/lib/chinaBinder/cards.ts';
+import { CARDS, excludedWords, findBinderCards } from '../app/lib/chinaBinder/cards.ts';
 import { addHistory, bestTrend, median, parsePriceCharting, rawAsking, soldTrend, trackedTrend } from '../app/lib/chinaBinder/market.ts';
 
 // Trimmed from a real PriceCharting card page: the price table and two sales tables.
@@ -148,4 +148,12 @@ test('every card has a scan, a PriceCharting page and a unique id', () => {
     assert.match(card.pc, /^pokemon-chinese-[a-z0-9-]+\/[a-z0-9%-]+$/, card.id);
     assert.ok(card.img && card.must.length >= 2, card.id);
   }
+});
+
+test("binder search combines artist, number, set and product line", () => {
+  assert.deepEqual(findBinderCards("   "), CARDS);
+  assert.equal(findBinderCards("pikachu", "151").length, 4);
+  assert.deepEqual(findBinderCards("#170/151 Kato 151C"), [CARDS[0]]);
+  assert.deepEqual(findBinderCards("151 Journey", "Gem Packs"), []);
+  assert.deepEqual(findBinderCards("nothing matches this"), []);
 });

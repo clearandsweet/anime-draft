@@ -1,9 +1,9 @@
+import { readMalList } from "../../lib/malList";
 import { anilistRequest } from "../../lib/anilist";
 import type { ListCharacter, ListEntry, ListMedia } from "../../lib/shelf/shelf";
 
 export type ShelfService = "anilist" | "mal";
 
-const MAL_PAGE = 300;
 const ANILIST_BATCH = 50;
 const MAL_STATUS: Record<number, string> = { 1: "CURRENT", 2: "COMPLETED", 3: "PAUSED", 4: "DROPPED", 6: "PLANNING" };
 
@@ -122,20 +122,7 @@ type MalEntry = { anime_id: number; score?: number; status?: number };
 
 /** A public MAL list, then the same AniList details for its titles, 50 at a time. */
 export async function loadMalShelf(username: string) {
-  const mal: MalEntry[] = [];
-  for (let offset = 0; offset < MAL_PAGE * 20; offset += MAL_PAGE) {
-    const url = new URL(`https://myanimelist.net/animelist/${encodeURIComponent(username)}/load.json`);
-    url.searchParams.set("status", "7");
-    url.searchParams.set("offset", String(offset));
-    const response = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
-    if ([400, 403, 404].includes(response.status)) {
-      throw new Error(`MyAnimeList user ${username} was not found or has a private list.`);
-    }
-    if (!response.ok) throw new Error(`MyAnimeList could not be reached (${response.status}).`);
-    const page = (await response.json()) as MalEntry[];
-    mal.push(...page);
-    if (page.length < MAL_PAGE) break;
-  }
+  const mal = await readMalList<MalEntry>(username, 7);
 
   const query = `query ($ids: [Int]) { Page(perPage: ${ANILIST_BATCH}) { media(idMal_in: $ids, type: ANIME) { ${MEDIA_FIELDS} } } }`;
   const byMal = new Map<number, ListMedia>();
