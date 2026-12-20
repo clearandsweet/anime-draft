@@ -174,6 +174,23 @@
   font-size: 14px;
 }
 .club-room-section { background: var(--cs-paper); }
+.club-room-browser .club-room-section { min-width: 0; }
+/* Long room lists should not displace the archive or stretch the adjacent panel. */
+.club-room-list {
+  max-height: min(42rem, 65svh);
+  overflow-y: auto;
+  padding: 5px;
+  margin: -5px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--cs-control) transparent;
+}
+.club-room-list:focus-visible {
+  outline: 2px solid var(--cs-accent);
+  outline-offset: 3px;
+}
+@media (max-width: 1023px) {
+  .club-room-list { max-height: clamp(310px, 47svh, 430px); }
+}
 .club-room-section h3 { font-size: 28px; }
 .club-room-section .text-xs { font-size: 14px; }
 .club-room-section :is(button, a) { min-height: 42px; display: inline-flex; align-items: center; }

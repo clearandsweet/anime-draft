@@ -249,7 +249,7 @@ export function DraftRoomBrowser({
         )}
       </section>
 
-      <div className="grid gap-5 lg:grid-cols-[1.05fr_0.95fr]">
+      <div className="grid items-start gap-5 lg:grid-cols-[1.05fr_0.95fr]">
         <section className="club-room-section rounded-2xl border border-neutral-800 bg-neutral-900/70 p-5">
           <div className="mb-4 flex items-center justify-between">
             <div>
@@ -262,7 +262,12 @@ export function DraftRoomBrowser({
               {active.length}
             </span>
           </div>
-          <div className="space-y-3">
+          <div
+            className="club-room-list space-y-3"
+            role="region"
+            aria-label="Live draft rooms"
+            tabIndex={active.length ? 0 : undefined}
+          >
             {active.length ? (
               active.map((lobby) => (
                 <RoomCard
@@ -304,7 +309,8 @@ export function DraftRoomBrowser({
             </span>
           </div>
           <div
-            className="max-h-[42rem] space-y-3 overflow-y-auto overscroll-contain pr-2 [scrollbar-gutter:stable]"
+            className="club-room-list space-y-3"
+            role="region"
             aria-label="Lobby history"
             tabIndex={completed.length ? 0 : undefined}
           >
