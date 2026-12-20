@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AnalysisResponse, LiveResponse } from "../api/fed-crypto/data";
 import type { Reg } from "../lib/fedCrypto/analysis";
 import { BarChart, Legend, LineChart, Scatter, TableView, TipRow, type Marker } from "./charts";
@@ -101,38 +101,78 @@ export default function FedCryptoPage() {
   const [liveError, setLiveError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
-  const loadLive = useCallback(async () => {
-    try {
-      const res = await fetch("/api/fed-crypto/live", { cache: "no-store" });
-      if (!res.ok) throw new Error(`Live odds answered ${res.status}.`);
-      setLive(await res.json());
-      setLiveError(null);
-    } catch (error) {
-      setLiveError(error instanceof Error ? error.message : "Live odds are unavailable right now.");
-    }
-  }, []);
-  const loadAnalysis = useCallback(async () => {
-    try {
-      const res = await fetch("/api/fed-crypto/analysis");
-      if (res.ok) setAnalysis(await res.json());
-    } catch {}
-  }, []);
+  const [analysisError, setAnalysisError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
-    loadLive();
-    loadAnalysis();
-    const fast = setInterval(() => document.visibilityState === "visible" && loadLive(), 30_000);
-    const slow = setInterval(() => document.visibilityState === "visible" && loadAnalysis(), 15 * 60_000);
-    const tick = setInterval(() => setNow(Date.now()), 5_000);
-    const onVisible = () => document.visibilityState === "visible" && loadLive();
+    let liveRequest: AbortController | null = null;
+    let analysisRequest: AbortController | null = null;
+    let analysisCheckedAt = 0;
+    let active = true;
+
+    async function loadLive() {
+      if (liveRequest || document.hidden) return;
+      const controller = new AbortController();
+      liveRequest = controller;
+      const timeout = window.setTimeout(() => controller.abort(), 28_000);
+      try {
+        const res = await fetch("/api/fed-crypto/live", { cache: "no-store", signal: controller.signal });
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (active) { setLive(data); setLiveError(null); }
+      } catch {
+        if (active) setLiveError("Live updates unavailable. Retrying shortly.");
+      } finally {
+        window.clearTimeout(timeout);
+        liveRequest = null;
+      }
+    }
+
+    async function loadAnalysis() {
+      if (analysisRequest || document.hidden) return;
+      const controller = new AbortController();
+      analysisRequest = controller;
+      const timeout = window.setTimeout(() => controller.abort(), 62_000);
+      try {
+        const res = await fetch("/api/fed-crypto/analysis", { signal: controller.signal });
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (active) {
+          setAnalysis(data);
+          setAnalysisError(false);
+          analysisCheckedAt = Date.now();
+        }
+      } catch {
+        if (active) setAnalysisError(true);
+      } finally {
+        window.clearTimeout(timeout);
+        analysisRequest = null;
+      }
+    }
+
+    const slowPeriod = 15 * 60_000;
+    const onVisible = () => {
+      if (document.hidden) return;
+      setNow(Date.now());
+      void loadLive();
+      if (Date.now() - analysisCheckedAt >= slowPeriod) void loadAnalysis();
+    };
+    void loadLive();
+    void loadAnalysis();
+    const fast = window.setInterval(loadLive, 30_000);
+    const slow = window.setInterval(loadAnalysis, slowPeriod);
+    const tick = window.setInterval(() => { if (!document.hidden) setNow(Date.now()); }, 5_000);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      active = false;
+      liveRequest?.abort();
+      analysisRequest?.abort();
       clearInterval(fast);
       clearInterval(slow);
       clearInterval(tick);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [loadLive, loadAnalysis]);
+  }, [refresh]);
 
   const next = live?.meetings[0];
   const pathTotal = live ? live.meetings.slice(0, 4).reduce((s, m) => s + (m.dist?.e ?? 0), 0) : null;
@@ -259,7 +299,18 @@ export default function FedCryptoPage() {
         </section>
       )}
 
-      {analysis ? <Findings a={analysis} /> : <section className="fx-card fx-loading">Building the analysis from three and a half years of hourly data…</section>}
+      {analysisError && (
+        <section className="fx-card fx-loading" role="status">
+          {analysis ? "Couldn’t refresh the analysis. The last result is still visible." : "The analysis couldn’t load."}{" "}
+          <button type="button" className="underline" onClick={() => {
+            setAnalysisError(false);
+            setRefresh(n => n + 1);
+          }}>Try again</button>
+        </section>
+      )}
+      {analysis ? <Findings a={analysis} /> : !analysisError && (
+        <section className="fx-card fx-loading" role="status">Building the analysis from hourly data…</section>
+      )}
 
       <footer className="fx-foot">
         <p>

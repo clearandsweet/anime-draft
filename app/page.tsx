@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type LibraryVideo = {
   id: string;
@@ -172,28 +172,43 @@ export default function HomePage() {
   const [search, setSearch] = useState("");
   const [latestFeed, setLatestFeed] = useState<FeedVideo[]>([]);
   const [latestFetchedAt, setLatestFetchedAt] = useState<string | null>(null);
-  const [feedLoading, setFeedLoading] = useState(false);
+  const [feedLoading, setFeedLoading] = useState(true);
+  const feedRequest = useRef<AbortController | null>(null);
   const [feedError, setFeedError] = useState("");
 
   async function fetchLatest() {
+    if (feedRequest.current) return;
+    const controller = new AbortController();
+    feedRequest.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), 12_000);
     try {
       setFeedLoading(true);
       setFeedError("");
-      const res = await fetch("/api/youtube/latest", { cache: "no-store" });
+      const res = await fetch("/api/youtube/latest", { signal: controller.signal });
       const data = await res.json();
       if (!res.ok) throw new Error("The latest uploads are temporarily unavailable. Try refreshing.");
       const videos = Array.isArray(data.videos) ? (data.videos as FeedVideo[]) : [];
+      if (!videos.length) throw new Error("No uploads returned.");
+      if (feedRequest.current !== controller) return;
       setLatestFeed(videos);
       setLatestFetchedAt(typeof data.fetchedAt === "string" ? data.fetchedAt : new Date().toISOString());
     } catch {
-      setFeedError("The latest uploads are temporarily unavailable. Try refreshing.");
+      if (feedRequest.current === controller) setFeedError("Couldn’t refresh the latest uploads.");
     } finally {
-      setFeedLoading(false);
+      window.clearTimeout(timer);
+      if (feedRequest.current === controller) {
+        feedRequest.current = null;
+        setFeedLoading(false);
+      }
     }
   }
 
   useEffect(() => {
-    fetchLatest();
+    void fetchLatest();
+    return () => {
+      feedRequest.current?.abort();
+      feedRequest.current = null;
+    };
   }, []);
 
   const mergedVideos = useMemo(() => {
@@ -208,7 +223,8 @@ export default function HomePage() {
     const map = new Map<string, LibraryVideo>();
     for (const video of feedAsLibrary) map.set(video.id, video);
     for (const video of curatedVideos) {
-      if (!map.has(video.id)) map.set(video.id, video);
+      // Keep the original series and category when an essay is also recent.
+      map.set(video.id, video);
     }
     return Array.from(map.values());
   }, [latestFeed]);
@@ -234,6 +250,7 @@ export default function HomePage() {
           alt="Clear & Sweet in a botanical print frame"
           width={1717}
           height={916}
+          sizes="(max-width: 760px) 96vw, (max-width: 1320px) 53vw, 700px"
           priority
         />
       </header>
@@ -265,10 +282,10 @@ export default function HomePage() {
             <a href="/draft/pokemon" className="v2-btn primary pokemon">
               Pokémon draft
             </a>
-            <Link href="/mega-starmie" className="v2-btn primary pokemon">
+            <Link prefetch={false} href="/mega-starmie" className="v2-btn primary pokemon">
               Mega Starmie Deck Simulation Tool
             </Link>
-            <Link href="/pokemon-cn-binder" className="v2-btn primary pokemon">
+            <Link prefetch={false} href="/pokemon-cn-binder" className="v2-btn primary pokemon">
               China-only Pokémon card binder
             </Link>
             <a href="/amq" className="v2-btn primary quiz">
@@ -277,13 +294,13 @@ export default function HomePage() {
             <a href="/blind-ranking" className="v2-btn primary blind">
               Blind ranking
             </a>
-            <Link href="/blind-ranking/custom" className="v2-btn primary blind">
+            <Link prefetch={false} href="/blind-ranking/custom" className="v2-btn primary blind">
               Custom rankings
             </Link>
-            <Link href="/shelf" className="v2-btn primary">
+            <Link prefetch={false} href="/shelf" className="v2-btn primary">
               Figure picks
             </Link>
-            <Link href="/fed-crypto" className="v2-btn primary">
+            <Link prefetch={false} href="/fed-crypto" className="v2-btn primary">
               Fed odds vs. crypto (live)
             </Link>
           </div>
@@ -302,14 +319,18 @@ export default function HomePage() {
           </div>
         </div>
 
-        {feedError && <p role="status" className="v2-feed-error">{feedError}</p>}
+        {feedError && (
+          <p role="status" className="v2-feed-error">
+            {feedError} <a className="underline" href="https://www.youtube.com/@clearandsweet/videos">Browse the channel</a>
+          </p>
+        )}
         <div className="v2-video-grid latest" aria-busy={feedLoading}>
           {latestFeed.length === 0 ? (
-            <p className="v2-empty">{feedLoading ? "Loading latest uploads…" : "No feed data."}</p>
+            feedLoading ? <p className="v2-empty" role="status">Loading latest uploads…</p> : null
           ) : (
             latestFeed.slice(0, 8).map((video) => (
               <a key={video.id} className="v2-video-card" href={video.url} target="_blank" rel="noreferrer">
-                <Image src={video.thumbnail} alt={video.title} width={480} height={360} loading="lazy" />
+                <Image unoptimized src={video.thumbnail} alt="" width={480} height={360} loading="lazy" />
                 <div className="v2-video-meta">
                   <h3>{video.title}</h3>
                   <p>{formatTimestamp(video.publishedAt)}</p>
@@ -353,20 +374,28 @@ export default function HomePage() {
             ))}
           </div>
           <input
-            type="text"
+            type="search"
             className="v2-search"
-            placeholder="Search"
+            placeholder="Search titles and series"
             aria-label="Search the video library"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
           <div className="v2-video-grid compact">
-            {filtered.length === 0 && <p className="v2-empty" role="status">No videos match your search.</p>}
+            {filtered.length === 0 && (
+              <p className="v2-empty" role="status">
+                No videos match these filters.{" "}
+                <button className="underline" onClick={() => { setActive("All"); setSearch(""); }}>
+                  Show all videos
+                </button>
+              </p>
+            )}
             {filtered.map((video) => (
               <a key={video.id} className="v2-video-card" href={`https://www.youtube.com/watch?v=${video.id}`} target="_blank" rel="noreferrer">
                 <Image
                   src={`https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`}
-                  alt={video.title}
+                  unoptimized
+                  alt=""
                   width={480}
                   height={360}
                   loading="lazy"

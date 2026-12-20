@@ -54,7 +54,7 @@ function parseFeed(xml: string): FeedVideo[] {
 
 export async function GET() {
   try {
-    const res = await fetch(FEED_URL, { cache: "no-store" });
+    const res = await fetch(FEED_URL, { cache: "no-store", signal: AbortSignal.timeout(9_000) });
     if (!res.ok) {
       return NextResponse.json(
         { error: "Failed to load YouTube feed." },
@@ -63,6 +63,7 @@ export async function GET() {
     }
     const xml = await res.text();
     const videos = parseFeed(xml);
+    if (!videos.length) return NextResponse.json({ error: "No uploads returned." }, { status: 502 });
     return NextResponse.json(
       {
         videos,
