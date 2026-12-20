@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
+import { useCopyText } from "../../../components/useCopyText";
 import BlindRankingBoard from "../../../components/BlindRankingBoard";
 import { BlindRankingService, blindRankingStatusLabel } from "../../../lib/blindRanking";
 import {
@@ -24,37 +25,73 @@ export default function BlindRankingRoomClient({ code: rawCode }: { code: string
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
+  const { copy, copied, fallback } = useCopyText();
+  const [offline, setOffline] = useState(false);
+  const finished = room?.status === "complete";
 
-  const fetchRoom = useCallback(async (quiet = false) => {
-    try {
-      const response = await fetch(`/api/blind-ranking/rooms/${code}`, {
-        cache: "no-store",
-      });
-      const data = await readApiResponse<{
-        room?: PublicBlindRankingRoom;
-        error?: string;
-      }>(response);
-      if (!response.ok || !data.room) {
-        throw new Error(data.error || "Room not found.");
-      }
-      setRoom(data.room);
-      if (!quiet) setError("");
-    } catch (caught) {
-      if (!quiet) {
-        setError(caught instanceof Error ? caught.message : "Room not found.");
-      }
-    } finally {
-      if (!quiet) setLoading(false);
-    }
-  }, [code]);
+  const acceptRoom = useCallback((next: PublicBlindRankingRoom) => {
+    setRoom(previous => previous && previous.version >= next.version ? previous : next);
+    setOffline(false);
+  }, []);
 
+  const version = useEffectEvent(() => room?.version);
   useEffect(() => {
+    if (finished) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number;
+    let running = false;
+    let stopped = false;
+    let delay = 2200;
+
+    async function refresh() {
+      window.clearTimeout(timer);
+      if (signal.aborted || stopped || running || document.hidden) return;
+      running = true;
+      const current = version();
+      try {
+        const suffix = current === undefined ? "" : "?version=" + current;
+        const response = await fetch("/api/blind-ranking/rooms/" + code + suffix, {
+          cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+        });
+        const data = await readApiResponse<{
+          room?: PublicBlindRankingRoom; unchanged?: boolean; error?: string;
+        }>(response);
+        if (signal.aborted) return;
+        if (response.status === 404) stopped = true;
+        if (!response.ok || (!data.room && !data.unchanged)) throw new Error(data.error || "Room unavailable.");
+        if (data.room) {
+          acceptRoom(data.room);
+          stopped = data.room.status === "complete";
+        }
+        if (current === undefined) setError("");
+        setOffline(false);
+        delay = 2200;
+      } catch (caught) {
+        if (signal.aborted) return;
+        if (current === undefined || stopped) setError(caught instanceof Error ? caught.message : "Room unavailable.");
+        if (stopped) setRoom(null);
+        setOffline(!stopped);
+        delay = Math.min(12000, delay * 2);
+      } finally {
+        running = false;
+        if (!signal.aborted) {
+          setLoading(false);
+          if (!stopped && !document.hidden) timer = window.setTimeout(refresh, delay);
+        }
+      }
+    }
     setCredentials(readBlindRankingCredentials(code));
-    fetchRoom();
-    const timer = window.setInterval(() => fetchRoom(true), 2200);
-    return () => window.clearInterval(timer);
-  }, [code, fetchRoom]);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("online", refresh);
+    void refresh();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("online", refresh);
+    };
+  }, [code, finished, acceptRoom]);
 
   const me = useMemo(
     () => room?.participants.find((person) => person.id === credentials?.participantId) ?? null,
@@ -88,7 +125,7 @@ export default function BlindRankingRoomClient({ code: rawCode }: { code: string
       }
       rememberBlindRankingCredentials(code, data.credentials);
       setCredentials(data.credentials);
-      setRoom(data.room);
+      acceptRoom(data.room);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not join the room.");
     } finally {
@@ -113,7 +150,7 @@ export default function BlindRankingRoomClient({ code: rawCode }: { code: string
       if (!response.ok || !data.room) {
         throw new Error(data.error || "Could not start the room.");
       }
-      setRoom(data.room);
+      acceptRoom(data.room);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not start the room.");
     } finally {
@@ -122,7 +159,7 @@ export default function BlindRankingRoomClient({ code: rawCode }: { code: string
   }
 
   async function placeCard(slot: number) {
-    if (!credentials) {
+    if (!room || !credentials) {
       setError("Join the room before placing a card.");
       return;
     }
@@ -132,7 +169,7 @@ export default function BlindRankingRoomClient({ code: rawCode }: { code: string
       const response = await fetch(`/api/blind-ranking/rooms/${code}/place`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...credentials, slot }),
+        body: JSON.stringify({ ...credentials, slot, currentIndex: room.currentIndex }),
       });
       const data = await readApiResponse<{
         room?: PublicBlindRankingRoom;
@@ -141,19 +178,17 @@ export default function BlindRankingRoomClient({ code: rawCode }: { code: string
       if (!response.ok || !data.room) {
         throw new Error(data.error || "That card could not be placed.");
       }
-      setRoom(data.room);
+      acceptRoom(data.room);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not place the card.");
-      await fetchRoom(true);
+      // The next poll will show the winning placement.
     } finally {
       setBusy(false);
     }
   }
 
-  async function shareRoom() {
-    await navigator.clipboard.writeText(window.location.href);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
+  function shareRoom() {
+    void copy(window.location.href);
   }
 
   function changeIdentity() {
@@ -182,13 +217,15 @@ export default function BlindRankingRoomClient({ code: rawCode }: { code: string
         </button>
       </header>
 
+      {fallback}
+      {offline && <p className="blind-error" role="status">Connection interrupted. Reconnecting…</p>}
       {error ? <p className="blind-error" role="alert">{error}</p> : null}
 
       {loading ? (
         <section className="blind-launch-panel blind-loading">Opening the room…</section>
       ) : !room ? (
         <section className="blind-launch-panel">
-          <h2>That room could not be found.</h2>
+          <h2>{offline ? "Checking the room…" : "That room could not be found."}</h2>
           <a className="blind-primary-action inline" href="/blind-ranking">
             Back to Blind Ranking
           </a>
@@ -275,8 +312,8 @@ export default function BlindRankingRoomClient({ code: rawCode }: { code: string
               </form>
             </article>
           ) : (
-            <button className="blind-text-action" onClick={changeIdentity}>
-              Not {me.name}? Join as someone else
+            !isHost && <button className="blind-text-action" onClick={changeIdentity}>
+              Join as someone else
             </button>
           )}
         </section>
@@ -287,7 +324,7 @@ export default function BlindRankingRoomClient({ code: rawCode }: { code: string
             currentItem={room.currentItem}
             currentNumber={room.currentIndex + 1}
             total={room.totalItems}
-            busy={busy || !me}
+            busy={busy || !me || offline}
             onPlace={placeCard}
             complete={room.status === "complete"}
             roomNote={

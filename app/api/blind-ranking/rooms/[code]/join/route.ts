@@ -25,12 +25,13 @@ export async function POST(
       const result = addBlindRankingParticipant(state, created.participant);
       if (!result.ok) {
         actionError = result.error;
-        return;
+        return false;
       }
       credentials = {
         participantId: created.participant.id,
         token: created.token,
       };
+      return true;
     });
     if (actionError || !credentials) {
       return NextResponse.json(

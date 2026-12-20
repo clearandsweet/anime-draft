@@ -194,7 +194,7 @@ async function loadMal(username: string, statuses: BlindRankingStatus[]) {
   return Array.from(byId.values());
 }
 
-async function loadPublicAnime(genres: string[], seed: string) {
+async function loadPublicAnime(genres: string[], seed: string, count: number) {
   const query = `
     query ($page: Int!, $genres: [String]) {
       Page(page: $page, perPage: 50) {
@@ -217,16 +217,25 @@ async function loadPublicAnime(genres: string[], seed: string) {
   );
   // Always include the first page: narrow genres may not have eight pages.
   const pages = [1, 2 + (pageSeed % 7)];
-  const responses = await Promise.all(
+  const responses = await Promise.allSettled(
     pages.map((page) =>
       anilistRequest<{
         data?: { Page?: { media?: AniListMedia[] | null } | null };
       }>(query, { page, genres: genres.length ? genres : null })
     )
   );
-  return responses.flatMap((response) =>
-    (response.data?.Page?.media ?? []).map(normalizeAniListMedia)
+  // A warm page can still supply a full game during a partial AniList
+  // outage. Keep the provider's retry hint when it cannot.
+  const items = responses.flatMap((response) =>
+    response.status === "fulfilled"
+      ? (response.value.data?.Page?.media ?? []).map(normalizeAniListMedia)
+      : []
   );
+  const failure = responses.find((response) => response.status === "rejected");
+  if (failure && items.filter((item) => matchesBlindRankingGenres(item, genres)).length < count) {
+    throw failure.reason;
+  }
+  return items;
 }
 
 async function loadPublicCharacters(seed: string) {
@@ -309,7 +318,7 @@ export async function loadBlindRankingCandidates(options: {
     }
     candidates = mergeBlindRankingCandidates(groups);
   } else {
-    candidates = await loadPublicAnime(genres, seed);
+    candidates = await loadPublicAnime(genres, seed, count);
   }
 
   const eligible = candidates.filter((item) =>

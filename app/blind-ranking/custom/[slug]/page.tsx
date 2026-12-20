@@ -5,5 +5,6 @@ export default async function CustomRankingPage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  return <CustomRankingPlayer slug={(await params).slug} />;
+  const { slug } = await params;
+  return <CustomRankingPlayer key={slug} slug={slug} />;
 }

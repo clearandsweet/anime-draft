@@ -37,9 +37,12 @@ async function imageDataUrl(file: File) {
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("This browser could not prepare the picture.");
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
+  try {
+    if (!context) throw new Error("This browser could not prepare the picture.");
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  } finally {
+    bitmap.close();
+  }
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob(resolve, "image/webp", 0.82)
   );
@@ -77,7 +80,7 @@ export default function NewCustomRankingPage() {
   }
 
   async function upload(localId: string, file: File | undefined) {
-    if (!file) return;
+    if (!file || saving) return;
     updateItem(localId, { uploading: true, error: "" });
     try {
       const dataUrl = await imageDataUrl(file);
@@ -110,10 +113,18 @@ export default function NewCustomRankingPage() {
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (saving) return;
     setError("");
     const completeItems = items.filter((item) => item.title.trim() && item.imageId);
     if (items.some((item) => item.uploading)) {
       setError("Wait for every picture to finish uploading.");
+      return;
+    }
+    const incomplete = items.findIndex((item) =>
+      item.error || Boolean(item.title.trim()) !== Boolean(item.imageId)
+    );
+    if (incomplete !== -1) {
+      setError(`Complete the title and picture for item ${incomplete + 1} or remove that item.`);
       return;
     }
     if (completeItems.length < playCount) {
@@ -176,7 +187,7 @@ export default function NewCustomRankingPage() {
           <div className="custom-form-grid">
             <label className="blind-field custom-wide-field">
               <span>Ranking name</span>
-              <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} placeholder="Best magical girl transformations" required />
+              <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} minLength={3} placeholder="Best magical girl transformations" required />
             </label>
             <label className="blind-field">
               <span>Creator name</span>
@@ -197,6 +208,7 @@ export default function NewCustomRankingPage() {
               <button
                 key={count}
                 type="button"
+                disabled={saving}
                 aria-pressed={playCount === count}
                 onClick={() => changePlayCount(count as BlindRankingCount)}
               >
@@ -211,7 +223,7 @@ export default function NewCustomRankingPage() {
             <div className="blind-panel-heading">
               <span>02 · The pool</span>
               <h2>Add the possibilities</h2>
-              <p>At least {playCount}; up to 30. A random {playCount} appear each game.</p>
+              <p>Add {playCount} to 30 choices. Each game draws {playCount} at random.</p>
             </div>
             <strong>{items.length} / 30</strong>
           </div>
@@ -230,14 +242,20 @@ export default function NewCustomRankingPage() {
                   )}
                   <input
                     type="file"
+                    aria-label={`Picture for item ${index + 1}`}
                     accept="image/jpeg,image/png,image/webp"
                     disabled={item.uploading || saving}
-                    onChange={(event) => upload(item.localId, event.target.files?.[0])}
+                    onChange={(event) => {
+                      void upload(item.localId, event.target.files?.[0]);
+                      event.target.value = "";
+                    }}
                   />
                 </label>
                 <label className="blind-field custom-item-title">
                   <span>Title</span>
                   <input
+                    aria-label={`Title for item ${index + 1}`}
+                    disabled={saving}
                     value={item.title}
                     onChange={(event) => updateItem(item.localId, { title: event.target.value })}
                     maxLength={80}
@@ -249,7 +267,7 @@ export default function NewCustomRankingPage() {
                 <button
                   className="custom-remove-item"
                   type="button"
-                  disabled={items.length <= playCount || saving}
+                  disabled={items.length <= playCount || saving || item.uploading}
                   onClick={() => setItems((current) => current.filter((entry) => entry.localId !== item.localId))}
                   aria-label={`Remove item ${index + 1}`}
                 >
@@ -260,7 +278,7 @@ export default function NewCustomRankingPage() {
           </div>
 
           {items.length < 30 ? (
-            <button className="blind-secondary-action custom-add-item" type="button" onClick={() => setItems((current) => [...current, blankItem()])}>
+            <button className="blind-secondary-action custom-add-item" type="button" disabled={saving} onClick={() => setItems((current) => [...current, blankItem()])}>
               + Add another possibility
             </button>
           ) : null}
@@ -269,7 +287,7 @@ export default function NewCustomRankingPage() {
         {error ? <p className="blind-error" role="alert">{error}</p> : null}
         <div className="custom-builder-submit">
           <p>Publishing makes this ranking searchable and playable by anyone.</p>
-          <button className="blind-primary-action" type="submit" disabled={saving}>
+          <button className="blind-primary-action" type="submit" disabled={saving || items.some((item) => item.uploading)}>
             {saving ? "Publishing…" : "Publish ranking"}
           </button>
         </div>

@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
+import { serializeWrites, writeJson } from "../localFiles";
 import type { StoredCustomRanking } from "../../lib/customRanking";
 
 const ROOT = path.join(os.tmpdir(), "anime-draft", "custom-rankings");
@@ -25,7 +26,7 @@ async function allRankings() {
 
 export async function saveCustomRanking(ranking: StoredCustomRanking) {
   await fs.mkdir(ROOT, { recursive: true });
-  await fs.writeFile(rankingPath(ranking.id), JSON.stringify(ranking, null, 2), "utf8");
+  await writeJson(rankingPath(ranking.id), ranking);
   return ranking;
 }
 
@@ -40,15 +41,14 @@ export async function listCustomRankings(query: string) {
     .slice(0, 60);
 }
 
-export async function deleteCustomRanking(id: string) {
+export const deleteCustomRanking = serializeWrites(async (id: string) => {
   await fs.rm(rankingPath(id), { force: true });
-}
+});
 
-export async function incrementCustomRankingPlays(slug: string) {
+export const incrementCustomRankingPlays = serializeWrites(async (slug: string) => {
   const ranking = await loadCustomRanking(slug);
   if (!ranking) return null;
   ranking.playsCount += 1;
   ranking.updatedAt = new Date().toISOString();
-  await saveCustomRanking(ranking);
-  return ranking;
-}
+  return saveCustomRanking(ranking);
+});

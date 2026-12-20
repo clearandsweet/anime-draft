@@ -31,6 +31,7 @@ export async function POST(
     ) {
       throw new Error("Only the host can start this room.");
     }
+    if (current.status !== "lobby") throw new Error("This room has already started.");
     const sources = current.participants.flatMap((participant) =>
       participant.source
         ? [{ contributor: participant.name, source: participant.source }]
@@ -52,10 +53,15 @@ export async function POST(
         )
       ) {
         actionError = "Only the host can start this room.";
-        return;
+        return false;
+      }
+      if (state.version !== current.version) {
+        actionError = "The room changed while the lists were loading. Start again to include everyone.";
+        return false;
       }
       const started = startBlindRankingRoom(state, result.items);
       if (!started.ok) actionError = started.error;
+      return started.ok;
     });
     if (actionError) {
       return NextResponse.json({ error: actionError }, { status: 400 });

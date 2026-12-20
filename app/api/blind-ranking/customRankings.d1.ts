@@ -6,6 +6,7 @@ type RankingRow = {
   search_text: string;
   manage_key_hash: string;
   plays_count: number;
+  updated_at: string;
 };
 
 let schemaPromise: Promise<void> | null = null;
@@ -47,6 +48,7 @@ function parseRanking(row: RankingRow) {
     searchText: row.search_text,
     manageKeyHash: row.manage_key_hash,
     playsCount: row.plays_count,
+    updatedAt: row.updated_at,
   };
 }
 
@@ -73,7 +75,7 @@ export async function saveCustomRanking(ranking: StoredCustomRanking) {
 export async function loadCustomRanking(slug: string) {
   await ensureSchema();
   const row = await getCloudflareDb()
-    .prepare(`SELECT state_json, search_text, manage_key_hash, plays_count
+    .prepare(`SELECT state_json, search_text, manage_key_hash, plays_count, updated_at
       FROM custom_rankings WHERE slug = ?`)
     .bind(slug)
     .first<RankingRow>();
@@ -84,11 +86,11 @@ export async function listCustomRankings(query: string) {
   await ensureSchema();
   const prepared = query
     ? getCloudflareDb()
-        .prepare(`SELECT state_json, search_text, manage_key_hash, plays_count
+        .prepare(`SELECT state_json, search_text, manage_key_hash, plays_count, updated_at
           FROM custom_rankings WHERE search_text LIKE ?
           ORDER BY created_at DESC LIMIT 60`)
         .bind(`%${query.toLowerCase()}%`)
-    : getCloudflareDb().prepare(`SELECT state_json, search_text, manage_key_hash, plays_count
+    : getCloudflareDb().prepare(`SELECT state_json, search_text, manage_key_hash, plays_count, updated_at
         FROM custom_rankings ORDER BY created_at DESC LIMIT 60`);
   const result = await prepared.all<RankingRow>();
   return result.results.map(parseRanking);
@@ -104,9 +106,10 @@ export async function deleteCustomRanking(id: string) {
 
 export async function incrementCustomRankingPlays(slug: string) {
   await ensureSchema();
-  await getCloudflareDb()
-    .prepare("UPDATE custom_rankings SET plays_count = plays_count + 1 WHERE slug = ?")
-    .bind(slug)
-    .run();
-  return loadCustomRanking(slug);
+  const row = await getCloudflareDb()
+    .prepare(`UPDATE custom_rankings SET plays_count = plays_count + 1, updated_at = ?
+      WHERE slug = ? RETURNING state_json, search_text, manage_key_hash, plays_count, updated_at`)
+    .bind(new Date().toISOString(), slug)
+    .first<RankingRow>();
+  return row ? parseRanking(row) : null;
 }

@@ -66,26 +66,25 @@ export function normalizeCustomRankingDraft(input: CustomRankingDraft) {
   if (!creator) throw new Error("Enter a creator name.");
   if (!Array.isArray(input.items)) throw new Error("Add ranking items first.");
 
-  const items = input.items.flatMap((value, index) => {
-    if (!value || typeof value !== "object") return [];
+  if (input.items.length > 30) throw new Error("Custom rankings can contain up to 30 items.");
+  const items = input.items.map((value, index) => {
+    const invalid = () => new Error(`Complete the title and picture for item ${index + 1}.`);
+    if (!value || typeof value !== "object") throw invalid();
     const entry = value as { title?: unknown; imageId?: unknown };
     const itemTitle = cleanSingleLine(entry.title, 80);
     const imageId = cleanSingleLine(entry.imageId, 80);
-    if (!itemTitle || !/^[a-zA-Z0-9_-]{12,80}$/.test(imageId)) return [];
-    return [
-      {
-        id: `item-${index + 1}`,
-        title: itemTitle,
-        imageId,
-        imageUrl: `/api/blind-ranking/custom/images/${imageId}`,
-      },
-    ];
+    if (!itemTitle || !/^[a-zA-Z0-9_-]{12,80}$/.test(imageId)) throw invalid();
+    return {
+      id: `item-${index + 1}`,
+      title: itemTitle,
+      imageId,
+      imageUrl: `/api/blind-ranking/custom/images/${imageId}`,
+    };
   });
 
   if (items.length < playCount) {
     throw new Error(`Add at least ${playCount} titled images for a top ${playCount} game.`);
   }
-  if (items.length > 30) throw new Error("Custom rankings can contain up to 30 items.");
   const uniqueTitles = new Set(items.map((item) => item.title.toLowerCase()));
   if (uniqueTitles.size !== items.length) {
     throw new Error("Each ranking item needs a different title.");

@@ -25,12 +25,21 @@ async function indexedIds() {
 
 export async function saveCustomRanking(ranking: StoredCustomRanking) {
   if (!hasKvEnvironment()) return fsStore.saveCustomRanking(ranking);
-  const ids = (await indexedIds()).filter((id) => id !== ranking.id);
-  await Promise.all([
-    kv.set(idKey(ranking.id), ranking),
-    kv.set(slugKey(ranking.slug), ranking.id),
-    kv.set(INDEX_KEY, [ranking.id, ...ids].slice(0, 500)),
-  ]);
+  // Publish the slug, the game and its directory entry together. A collision
+  // must never replace the link to somebody else's game.
+  const created = await kv.eval(
+    `if redis.call("EXISTS", KEYS[1], KEYS[2]) > 0 then return 0 end
+     local ids = cjson.decode(redis.call("GET", KEYS[3]) or "[]")
+     table.insert(ids, 1, ARGV[1])
+     if #ids > 500 then table.remove(ids) end
+     redis.call("SET", KEYS[1], ARGV[2])
+     redis.call("SET", KEYS[2], ARGV[1])
+     redis.call("SET", KEYS[3], cjson.encode(ids))
+     return 1`,
+    [idKey(ranking.id), slugKey(ranking.slug), INDEX_KEY],
+    [ranking.id, JSON.stringify(ranking)]
+  );
+  if (!created) throw new Error("That link is taken. Please publish again.");
   return ranking;
 }
 
@@ -56,20 +65,39 @@ export async function listCustomRankings(query: string) {
 export async function deleteCustomRanking(id: string) {
   if (!hasKvEnvironment()) return fsStore.deleteCustomRanking(id);
   const ranking = await kv.get<StoredCustomRanking>(idKey(id));
-  const ids = (await indexedIds()).filter((entry) => entry !== id);
-  await Promise.all([
-    kv.del(idKey(id)),
-    ranking ? kv.del(slugKey(ranking.slug)) : Promise.resolve(0),
-    kv.set(INDEX_KEY, ids),
-  ]);
+  if (!ranking) return;
+  await kv.eval(
+    `local ids = cjson.decode(redis.call("GET", KEYS[3]) or "[]")
+     for i, entry in ipairs(ids) do
+       if entry == ARGV[1] then table.remove(ids, i) break end
+     end
+     redis.call("DEL", KEYS[1])
+     if redis.call("GET", KEYS[2]) == ARGV[1] then redis.call("DEL", KEYS[2]) end
+     if #ids == 0 then redis.call("DEL", KEYS[3])
+     else redis.call("SET", KEYS[3], cjson.encode(ids)) end
+     return 1`,
+    [idKey(id), slugKey(ranking.slug), INDEX_KEY],
+    [id]
+  );
 }
 
 export async function incrementCustomRankingPlays(slug: string) {
   if (!hasKvEnvironment()) return fsStore.incrementCustomRankingPlays(slug);
-  const ranking = await loadCustomRanking(slug);
-  if (!ranking) return null;
-  ranking.playsCount += 1;
-  ranking.updatedAt = new Date().toISOString();
-  await kv.set(idKey(ranking.id), ranking);
-  return ranking;
+  const id = await kv.get<string>(slugKey(slug));
+  if (!id) return null;
+  // A single read/modify/write also prevents a late play from bringing a
+  // deleted game back. Redis cjson encodes empty arrays as empty objects.
+  return (await kv.eval(
+    `local raw = redis.call("GET", KEYS[1])
+     if not raw then return nil end
+     local game = cjson.decode(raw)
+     game.playsCount = game.playsCount + 1
+     game.updatedAt = ARGV[1]
+     local updated = cjson.encode(game)
+     if #game.tags == 0 then updated = string.gsub(updated, '"tags":{}', '"tags":[]', 1) end
+     redis.call("SET", KEYS[1], updated)
+     return updated`,
+    [idKey(id)],
+    [new Date().toISOString()]
+  )) as StoredCustomRanking | null;
 }

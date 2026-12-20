@@ -134,8 +134,12 @@ export function startBlindRankingRoom(
 export function placeCurrentBlindRankingItem(
   room: BlindRankingRoomState,
   participantId: string,
-  slot: number
+  slot: number,
+  expectedIndex = room.currentIndex
 ) {
+  if (expectedIndex !== room.currentIndex) {
+    return { ok: false as const, error: "Someone else placed that card. Choose a slot for the new reveal." };
+  }
   if (room.status !== "playing") {
     return { ok: false as const, error: "This game is not taking picks." };
   }

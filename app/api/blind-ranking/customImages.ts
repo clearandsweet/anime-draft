@@ -19,6 +19,10 @@ export async function saveCustomImage(
   return (await backend()).saveCustomImage(imageId, bytes, contentType);
 }
 
+export async function customImagesExist(imageIds: string[]) {
+  return (await backend()).customImagesExist([...new Set(imageIds)]);
+}
+
 export async function loadCustomImage(imageId: string): Promise<CustomImage | null> {
   return (await backend()).loadCustomImage(imageId);
 }

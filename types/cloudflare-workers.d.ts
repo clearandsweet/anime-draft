@@ -23,12 +23,16 @@ interface D1Database {
   ): Promise<D1Result<T>[]>;
 }
 
-interface R2ObjectBody {
-  body: ReadableStream<Uint8Array>;
+interface R2Object {
   httpMetadata?: { contentType?: string };
 }
 
+interface R2ObjectBody extends R2Object {
+  body: ReadableStream<Uint8Array>;
+}
+
 interface R2Bucket {
+  head(key: string): Promise<R2Object | null>;
   put(
     key: string,
     value: Uint8Array | ReadableStream,

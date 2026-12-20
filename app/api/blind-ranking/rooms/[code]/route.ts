@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ code: string }> }
 ) {
   try {
@@ -17,7 +17,11 @@ export async function GET(
     if (!room) {
       return NextResponse.json({ error: "Room not found." }, { status: 404 });
     }
-    return NextResponse.json({ room: toPublicBlindRankingRoom(room) });
+    const unchanged = new URL(request.url).searchParams.get("version") === String(room.version);
+    return NextResponse.json(
+      unchanged ? { unchanged: true } : { room: toPublicBlindRankingRoom(room) },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
     return NextResponse.json(
       { error: blindRankingError(error) },

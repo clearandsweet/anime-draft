@@ -17,7 +17,11 @@ export async function POST(
       participantId?: string;
       token?: string;
       slot?: number;
+      currentIndex?: number;
     };
+    if (!Number.isSafeInteger(body.currentIndex)) {
+      return NextResponse.json({ error: "Refresh the room to place the current card." }, { status: 409 });
+    }
     let actionError = "";
     const room = await withBlindRankingRoom(code, (state) => {
       if (
@@ -28,17 +32,19 @@ export async function POST(
         )
       ) {
         actionError = "Join the room before placing a card.";
-        return;
+        return false;
       }
       const placed = placeCurrentBlindRankingItem(
         state,
         body.participantId ?? "",
-        Number(body.slot)
+        body.slot ?? -1,
+        body.currentIndex
       );
       if (!placed.ok) actionError = placed.error;
+      return placed.ok;
     });
     if (actionError) {
-      return NextResponse.json({ error: actionError }, { status: 400 });
+      return NextResponse.json({ error: actionError }, { status: body.currentIndex === room.currentIndex ? 400 : 409 });
     }
     return NextResponse.json({ room: toPublicBlindRankingRoom(room) });
   } catch (error) {

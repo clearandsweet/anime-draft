@@ -9,7 +9,7 @@ function Artwork({ item, compact = false }: { item: BlindRankingItem; compact?: 
   return (
     // External list artwork comes from AniList or MyAnimeList and is not transformed.
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={item.image} alt="" draggable={false} />
+    <img key={item.id} src={item.image} alt="" draggable={false} decoding="async" />
   );
 }
 
@@ -88,7 +88,9 @@ export default function BlindRankingBoard({
             }}
             onDrop={(event) => {
               event.preventDefault();
-              if (!item && currentItem && !busy) onPlace(index);
+              if (!item && currentItem && !busy && event.dataTransfer.getData("text/plain") === currentItem.id) {
+                onPlace(index);
+              }
             }}
             aria-label={item ? `Rank ${index + 1}: ${item.title}` : `Place current card at rank ${index + 1}`}
           >

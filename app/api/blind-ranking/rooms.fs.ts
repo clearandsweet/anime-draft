@@ -1,4 +1,5 @@
 import fs from "fs/promises";
+import { serializeWrites, writeJson } from "../localFiles";
 import os from "os";
 import path from "path";
 import { BlindRankingConfig } from "../../lib/blindRanking";
@@ -28,7 +29,8 @@ export async function loadBlindRankingRoom(code: string) {
   try {
     const json = await fs.readFile(roomPath(code), "utf8");
     return JSON.parse(json) as BlindRankingRoomState;
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return null;
   }
 }
@@ -42,32 +44,21 @@ export async function createBlindRankingRoom(
     const code = generateBlindRankingRoomCode();
     if (await roomExists(code)) continue;
     const room = createBlindRankingRoomState(code, config, host);
-    await fs.writeFile(roomPath(code), JSON.stringify(room, null, 2), "utf8");
+    await fs.writeFile(roomPath(code), JSON.stringify(room), { flag: "wx" });
     return room;
   }
   throw new Error("Could not create a unique room code.");
 }
 
-export async function saveBlindRankingRoom(
+export const saveBlindRankingRoom = serializeWrites(async function saveRoom(
   room: BlindRankingRoomState,
   expectedVersion?: number
 ) {
-  if (expectedVersion !== undefined && room.version !== expectedVersion) {
+  const existing = await loadBlindRankingRoom(room.code);
+  if (!existing || existing.version !== (expectedVersion ?? room.version)) {
     throw new Error("Optimistic lock failed: The room changed.");
   }
   room.version += 1;
   room.updatedAt = new Date().toISOString();
-  await fs.writeFile(roomPath(room.code), JSON.stringify(room, null, 2), "utf8");
-}
-
-export async function withBlindRankingRoom(
-  code: string,
-  mutate: (room: BlindRankingRoomState) => void | Promise<void>
-) {
-  const room = await loadBlindRankingRoom(code);
-  if (!room) throw new Error("Room not found.");
-  const versionBefore = room.version;
-  await mutate(room);
-  await saveBlindRankingRoom(room, versionBefore);
-  return room;
-}
+  await writeJson(roomPath(room.code), room);
+});

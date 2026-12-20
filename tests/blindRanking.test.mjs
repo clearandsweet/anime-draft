@@ -1,3 +1,4 @@
+import { lockRankingSlot, parseRankingProgress, rankingBoard } from "../app/lib/rankingProgress.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -128,4 +129,30 @@ test("public room responses hide participant credentials and unrevealed pool", (
   assert.equal("tokenHash" in publicRoom.participants[0], false);
   assert.equal(publicRoom.currentItem?.id, "0");
   assert.equal(publicRoom.totalItems, 5);
+});
+
+test("two players placing the same reveal cannot rank the following card", () => {
+  const room = createBlindRankingRoomState("ABC234", config, participant("p1", "Kai"));
+  addBlindRankingParticipant(room, participant("p2", "Maya"));
+  startBlindRankingRoom(room, Array.from({ length: 5 }, (_, i) => item("card-" + i)));
+  assert.equal(placeCurrentBlindRankingItem(room, "p1", 0, 0).ok, true);
+  const afterFirst = structuredClone(room);
+  assert.equal(placeCurrentBlindRankingItem(room, "p2", 3, 0).ok, false);
+  assert.deepEqual(room, afterFirst);
+  assert.equal(placeCurrentBlindRankingItem(room, "p2", 3, 1).ok, true);
+  assert.equal(room.board[3].id, "card-1");
+});
+
+test("a tab can resume its original order without changing locked slots", () => {
+  const items = Array.from({ length: 5 }, (_, i) => item(String(i)));
+  const saved = lockRankingSlot(lockRankingSlot({ items, positions: [] }, 3), 1);
+  const resumed = parseRankingProgress(JSON.stringify(saved));
+  assert.deepEqual(resumed, saved);
+  assert.equal(rankingBoard(resumed)[1].id, "1");
+  assert.equal(rankingBoard(resumed)[3].id, "0");
+  assert.equal(lockRankingSlot(resumed, 3), resumed);
+  for (const positions of [[1, 1], [2, 7], [0.1], [-1]]) {
+    assert.equal(parseRankingProgress(JSON.stringify({ items, positions })), null);
+  }
+  assert.equal(parseRankingProgress("not JSON"), null);
 });

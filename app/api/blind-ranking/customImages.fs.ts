@@ -24,6 +24,15 @@ export async function saveCustomImage(
   ]);
 }
 
+export async function customImagesExist(imageIds: string[]) {
+  try {
+    await Promise.all(imageIds.flatMap((id) => [fs.access(imagePath(id)), fs.access(metadataPath(id))]));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function loadCustomImage(imageId: string) {
   try {
     const [bytes, metadata] = await Promise.all([

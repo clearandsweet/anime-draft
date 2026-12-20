@@ -118,24 +118,3 @@ export async function saveBlindRankingRoom(
     throw new Error("Optimistic lock failed: The room changed.");
   }
 }
-
-export async function withBlindRankingRoom(
-  code: string,
-  mutate: (room: BlindRankingRoomState) => void | Promise<void>
-) {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const room = await loadBlindRankingRoom(code);
-    if (!room) throw new Error("Room not found.");
-    const versionBefore = room.version;
-    await mutate(room);
-    try {
-      await saveBlindRankingRoom(room, versionBefore);
-      return room;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (attempt === 0 && message.includes("Optimistic lock failed")) continue;
-      throw error;
-    }
-  }
-  throw new Error("Unable to update the room.");
-}

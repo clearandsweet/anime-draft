@@ -6,5 +6,5 @@ export default async function BlindRankingRoomPage({
   params: Promise<{ code: string }>;
 }) {
   const { code } = await params;
-  return <BlindRankingRoomClient code={code} />;
+  return <BlindRankingRoomClient key={code} code={code} />;
 }

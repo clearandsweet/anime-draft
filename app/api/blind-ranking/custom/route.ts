@@ -10,7 +10,7 @@ import {
   type CustomRankingDraft,
   type StoredCustomRanking,
 } from "../../../lib/customRanking";
-import { loadCustomImage } from "../customImages";
+import { customImagesExist } from "../customImages";
 import { listCustomRankings, saveCustomRanking } from "../customRankings.store";
 
 export const runtime = "nodejs";
@@ -30,8 +30,9 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as CustomRankingDraft;
     const draft = normalizeCustomRankingDraft(body);
-    const images = await Promise.all(draft.items.map((item) => loadCustomImage(item.imageId)));
-    if (images.some((image) => !image)) throw new Error("One or more uploaded pictures expired. Upload them again.");
+    if (!(await customImagesExist(draft.items.map((item) => item.imageId)))) {
+      throw new Error("One or more uploaded pictures expired. Upload them again.");
+    }
 
     const id = randomBytes(12).toString("hex");
     const slug = customRankingSlug(draft.title, randomBytes(3).toString("hex"));

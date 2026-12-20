@@ -48,6 +48,13 @@ test("requires enough completed titled pictures", () => {
   );
 });
 
+test("does not silently drop a partially filled extra choice", () => {
+  const partial = draft(6);
+  partial.items[5].imageId = "";
+  assert.throws(() => normalizeCustomRankingDraft(partial), /item 6/);
+  assert.throws(() => normalizeCustomRankingDraft(draft(31)), /up to 30/);
+});
+
 test("rejects duplicate item titles and duplicate pictures", () => {
   const duplicateTitle = draft();
   duplicateTitle.items[1].title = duplicateTitle.items[0].title;

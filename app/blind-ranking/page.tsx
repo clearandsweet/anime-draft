@@ -2,15 +2,13 @@
 
 import { FormEvent, useMemo, useState } from "react";
 import Link from "next/link";
+import { useLocalRanking } from "../components/useLocalRanking";
+import { useCopyText } from "../components/useCopyText";
 import BlindRankingBoard from "../components/BlindRankingBoard";
 import BlindRankingSetup, {
   BlindRankingSetupValue,
 } from "../components/BlindRankingSetup";
-import {
-  BlindRankingItem,
-  createBlindRankingBoard,
-  placeBlindRankingItem,
-} from "../lib/blindRanking";
+import type { BlindRankingItem } from "../lib/blindRanking";
 import { rememberBlindRankingCredentials } from "../lib/blindRankingIdentity";
 import { readApiResponse } from "../lib/apiResponse";
 
@@ -18,17 +16,13 @@ type PlayMode = "solo" | "room";
 
 export default function BlindRankingPage() {
   const [playMode, setPlayMode] = useState<PlayMode>("solo");
-  const [items, setItems] = useState<BlindRankingItem[]>([]);
-  const [board, setBoard] = useState<(BlindRankingItem | null)[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const { items, board, currentIndex, currentItem, complete, start, place, reset, resume } =
+    useLocalRanking("solo");
+  const { copied, copy, clear, fallback } = useCopyText();
   const [loading, setLoading] = useState(false);
-  const [placing, setPlacing] = useState(false);
   const [error, setError] = useState("");
   const [joinCode, setJoinCode] = useState("");
-  const [copied, setCopied] = useState(false);
 
-  const currentItem = items[currentIndex] ?? null;
-  const complete = items.length > 0 && currentIndex >= items.length;
 
   async function startSolo(value: BlindRankingSetupValue) {
     setLoading(true);
@@ -46,9 +40,8 @@ export default function BlindRankingPage() {
       if (!response.ok || !data.items) {
         throw new Error(data.error || "The ranking pool could not be loaded.");
       }
-      setItems(data.items);
-      setBoard(createBlindRankingBoard(value.count));
-      setCurrentIndex(0);
+      start(data.items);
+      clear();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not start the game.");
     } finally {
@@ -81,20 +74,6 @@ export default function BlindRankingPage() {
     }
   }
 
-  async function placeSolo(slot: number) {
-    if (!currentItem || placing) return;
-    setPlacing(true);
-    const result = placeBlindRankingItem(board, slot, currentItem);
-    if (!result.ok) {
-      setError(result.error);
-      setPlacing(false);
-      return;
-    }
-    setBoard(result.board);
-    setCurrentIndex((current) => current + 1);
-    setPlacing(false);
-  }
-
   function openRoom(event: FormEvent) {
     event.preventDefault();
     const code = joinCode.toUpperCase().replace(/[^A-Z2-9]/g, "").slice(0, 6);
@@ -114,18 +93,11 @@ export default function BlindRankingPage() {
     ].join("\n");
   }, [board, complete]);
 
-  async function copyResults() {
-    await navigator.clipboard.writeText(shareText);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
-  }
-
   function resetSolo() {
-    setItems([]);
-    setBoard([]);
-    setCurrentIndex(0);
+    if (!complete && !window.confirm("Start over and discard your placements?")) return;
+    reset();
     setError("");
-    setCopied(false);
+    clear();
   }
 
   return (
@@ -150,6 +122,8 @@ export default function BlindRankingPage() {
         </p>
       </header>
 
+      {fallback}
+      {playMode === "solo" && !loading && resume}
       {!items.length ? (
         <Link className="custom-ranking-promo" href="/blind-ranking/custom">
           <span>New · Community rankings</span>
@@ -165,20 +139,24 @@ export default function BlindRankingPage() {
             currentItem={currentItem}
             currentNumber={currentIndex + 1}
             total={items.length}
-            busy={placing}
-            onPlace={placeSolo}
+            busy={false}
+            onPlace={place}
             complete={complete}
           />
           {complete ? (
             <div className="blind-result-actions">
-              <button className="blind-primary-action" onClick={copyResults}>
+              <button className="blind-primary-action" onClick={() => copy(shareText)}>
                 {copied ? "Copied" : "Copy results"}
               </button>
               <button className="blind-secondary-action" onClick={resetSolo}>
                 Play again
               </button>
             </div>
-          ) : null}
+          ) : (
+            <div className="blind-result-actions">
+              <button type="button" className="blind-text-action" onClick={resetSolo}>Start over</button>
+            </div>
+          )}
         </>
       ) : (
         <section className="blind-launch-panel">
@@ -186,6 +164,7 @@ export default function BlindRankingPage() {
             <button
               type="button"
               role="tab"
+              disabled={loading}
               aria-selected={playMode === "solo"}
               onClick={() => {
                 setPlayMode("solo");
@@ -197,6 +176,7 @@ export default function BlindRankingPage() {
             <button
               type="button"
               role="tab"
+              disabled={loading}
               aria-selected={playMode === "room"}
               onClick={() => {
                 setPlayMode("room");

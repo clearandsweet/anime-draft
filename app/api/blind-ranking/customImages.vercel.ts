@@ -26,6 +26,11 @@ export async function saveCustomImage(
   });
 }
 
+export async function customImagesExist(imageIds: string[]) {
+  if (!hasKvEnvironment()) return fsStore.customImagesExist(imageIds);
+  return (await kv.exists(...imageIds.map(key))) === imageIds.length;
+}
+
 export async function loadCustomImage(imageId: string) {
   if (!hasKvEnvironment()) return fsStore.loadCustomImage(imageId);
   const stored = await kv.get<StoredImage>(key(imageId));

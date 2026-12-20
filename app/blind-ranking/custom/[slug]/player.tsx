@@ -2,12 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { useLocalRanking } from "../../../components/useLocalRanking";
+import { useCopyText } from "../../../components/useCopyText";
 import BlindRankingBoard from "../../../components/BlindRankingBoard";
-import {
-  createBlindRankingBoard,
-  placeBlindRankingItem,
-  type BlindRankingItem,
-} from "../../../lib/blindRanking";
+import type { BlindRankingItem } from "../../../lib/blindRanking";
 import type { CustomRanking } from "../../../lib/customRanking";
 import {
   customRankingManageKey,
@@ -17,13 +15,12 @@ import { readApiResponse } from "../../../lib/apiResponse";
 
 export default function CustomRankingPlayer({ slug }: { slug: string }) {
   const [ranking, setRanking] = useState<CustomRanking | null>(null);
-  const [items, setItems] = useState<BlindRankingItem[]>([]);
-  const [board, setBoard] = useState<(BlindRankingItem | null)[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const { items, board, currentIndex, currentItem, complete, start, place, reset, resume } =
+    useLocalRanking("custom:" + slug);
+  const { copied, copy, clear, fallback } = useCopyText();
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState("");
   const [canManage, setCanManage] = useState(false);
 
   useEffect(() => {
@@ -45,8 +42,6 @@ export default function CustomRankingPlayer({ slug }: { slug: string }) {
     return () => { active = false; };
   }, [slug]);
 
-  const complete = items.length > 0 && currentIndex >= items.length;
-  const currentItem = items[currentIndex] ?? null;
 
   async function startGame() {
     if (!ranking) return;
@@ -56,23 +51,13 @@ export default function CustomRankingPlayer({ slug }: { slug: string }) {
       const response = await fetch(`/api/blind-ranking/custom/${slug}/play`, { method: "POST" });
       const data = await readApiResponse<{ items?: BlindRankingItem[]; error?: string }>(response);
       if (!response.ok || !data.items) throw new Error(data.error || "The game could not start.");
-      setItems(data.items);
-      setBoard(createBlindRankingBoard(ranking.playCount));
-      setCurrentIndex(0);
-      setCopied("");
+      start(data.items);
+      clear();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The game could not start.");
     } finally {
       setStarting(false);
     }
-  }
-
-  function place(slot: number) {
-    if (!currentItem) return;
-    const result = placeBlindRankingItem(board, slot, currentItem);
-    if (!result.ok) return setError(result.error);
-    setBoard(result.board);
-    setCurrentIndex((current) => current + 1);
   }
 
   const resultText = useMemo(() => {
@@ -84,12 +69,6 @@ export default function CustomRankingPlayer({ slug }: { slug: string }) {
     ].join("\n");
   }, [board, complete, ranking]);
 
-  async function copy(value: string, label: string) {
-    await navigator.clipboard.writeText(value);
-    setCopied(label);
-    window.setTimeout(() => setCopied(""), 1600);
-  }
-
   async function deleteRanking() {
     if (!ranking || !window.confirm("Delete this public ranking and all of its pictures?")) return;
     const manageKey = customRankingManageKey(ranking.id);
@@ -97,9 +76,11 @@ export default function CustomRankingPlayer({ slug }: { slug: string }) {
     const response = await fetch(`/api/blind-ranking/custom/${slug}`, {
       method: "DELETE",
       headers: { "x-manage-key": manageKey },
-    });
+    }).catch(() => null);
+    if (!response) return setError("Couldn’t confirm deletion. Check the ranking before trying again.");
     const data = await readApiResponse<{ error?: string }>(response);
     if (!response.ok) return setError(data.error || "The ranking could not be deleted.");
+    reset();
     forgetSavedCustomRanking(ranking.id);
     window.location.href = "/blind-ranking/custom";
   }
@@ -108,9 +89,10 @@ export default function CustomRankingPlayer({ slug }: { slug: string }) {
     <main className="blind-page custom-play-page">
       <nav className="blind-nav">
         <Link href="/blind-ranking/custom">Custom Rankings</Link>
-        <span>{items.length ? "Playing" : "Ready"}</span>
+        <span>{complete ? "Results" : items.length ? "Playing" : "Ready"}</span>
       </nav>
 
+      {fallback}
       {loading ? <section className="blind-launch-panel blind-loading">Opening the ranking…</section> : null}
       {error ? <p className="blind-error" role="alert">{error}</p> : null}
 
@@ -132,6 +114,7 @@ export default function CustomRankingPlayer({ slug }: { slug: string }) {
             </div>
           </header>
 
+          {!starting && resume}
           <section className="custom-preview-strip" aria-hidden="true">
             {ranking.items.slice(0, 8).map((item, index) => (
               // Uploaded artwork is served by the custom image route.
@@ -158,7 +141,7 @@ export default function CustomRankingPlayer({ slug }: { slug: string }) {
       {ranking && items.length ? (
         <>
           <header className="custom-game-title">
-            <p>Playing</p><h1>{ranking.title}</h1>
+            <p>{complete ? "Results" : "Playing"}</p><h1>{ranking.title}</h1>
           </header>
           <BlindRankingBoard
             board={board}
@@ -169,6 +152,14 @@ export default function CustomRankingPlayer({ slug }: { slug: string }) {
             onPlace={place}
             complete={complete}
           />
+          <div className="blind-result-actions">
+            <button className="blind-text-action" onClick={() => {
+              if (complete || window.confirm("Leave this game and discard your placements?")) {
+                reset();
+                clear();
+              }
+            }}>Back to ranking</button>
+          </div>
           {complete ? (
             <div className="blind-result-actions">
               <button className="blind-primary-action" onClick={() => copy(resultText, "results")}>

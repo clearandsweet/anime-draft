@@ -14,6 +14,12 @@ export async function saveCustomImage(
   });
 }
 
+export async function customImagesExist(imageIds: string[]) {
+  const bucket = getCloudflareR2();
+  const objects = await Promise.all(imageIds.map((id) => bucket.head(key(id))));
+  return objects.every(Boolean);
+}
+
 export async function loadCustomImage(imageId: string) {
   const object = await getCloudflareR2().get(key(imageId));
   if (!object) return null;

@@ -32,10 +32,8 @@ export async function createBlindRankingRoom(
   if (!hasKvEnvironment()) return fsStore.createBlindRankingRoom(config, host);
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const code = generateBlindRankingRoomCode();
-    if (await kv.exists(roomKey(code))) continue;
     const room = createBlindRankingRoomState(code, config, host);
-    await kv.set(roomKey(code), room);
-    return room;
+    if (await kv.set(roomKey(code), room, { nx: true })) return room;
   }
   throw new Error("Could not create a unique room code.");
 }
@@ -47,34 +45,16 @@ export async function saveBlindRankingRoom(
   if (!hasKvEnvironment()) {
     return fsStore.saveBlindRankingRoom(room, expectedVersion);
   }
-  const current = await loadBlindRankingRoom(room.code);
-  if (!current) throw new Error("Room not found.");
-  if (expectedVersion !== undefined && current.version !== expectedVersion) {
-    throw new Error("Optimistic lock failed: The room changed.");
-  }
-  room.version = current.version + 1;
+  const version = expectedVersion ?? room.version;
+  room.version = version + 1;
   room.updatedAt = new Date().toISOString();
-  await kv.set(roomKey(room.code), room);
-}
-
-export async function withBlindRankingRoom(
-  code: string,
-  mutate: (room: BlindRankingRoomState) => void | Promise<void>
-) {
-  if (!hasKvEnvironment()) return fsStore.withBlindRankingRoom(code, mutate);
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const room = await loadBlindRankingRoom(code);
-    if (!room) throw new Error("Room not found.");
-    const versionBefore = room.version;
-    await mutate(room);
-    try {
-      await saveBlindRankingRoom(room, versionBefore);
-      return room;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (attempt === 0 && message.includes("Optimistic lock failed")) continue;
-      throw error;
-    }
-  }
-  throw new Error("Unable to update the room.");
+  const saved = await kv.eval(
+    `local current = redis.call("GET", KEYS[1])
+     if not current or cjson.decode(current).version ~= tonumber(ARGV[1]) then return 0 end
+     redis.call("SET", KEYS[1], ARGV[2])
+     return 1`,
+    [roomKey(room.code)],
+    [version, JSON.stringify(room)]
+  );
+  if (saved !== 1) throw new Error("Optimistic lock failed: The room changed.");
 }
