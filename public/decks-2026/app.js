@@ -82,7 +82,7 @@ function rankDecks(index) {
     || total(b) - total(a) || a.name.localeCompare(b.name, "en"))
     .map((deck, i) => ({
       ...deck, rank: deck.entries[month] ? i+1 : null,
-      terms: [deck.name, ...deck.aliases].map(normalize)
+      searchName: normalize(deck.name)
     }));
 }
 
@@ -107,14 +107,17 @@ function showChoices() {
   const query = normalize(raw);
   let shown;
   if (raw) {
-    // Prefer a deck name over a match on a secondary Pokémon or variant.
+    // Only fall back to variants when there is no deck-name match.
     const direct = [], related = [];
     for (const deck of choices) {
       if (!query) continue;
-      if (deck.terms[0].includes(query)) direct.push(deck);
-      else if (deck.terms.some(term => term.includes(query))) related.push(deck);
+      if (deck.searchName.includes(query)) direct.push(deck);
+      else {
+        const alias = deck.aliases.find(name => normalize(name).includes(query));
+        if (alias) related.push({ ...deck, match: alias });
+      }
     }
-    shown = direct.concat(related);
+    shown = direct.length ? direct : related;
   } else {
     shown = choices.slice(0,45);
   }
@@ -129,7 +132,8 @@ function showChoices() {
     item.type = "button";
     item.className = "choice";
     item.setAttribute("aria-pressed", String(active));
-    item.setAttribute("aria-label", deck.name + (deck.rank ? ", rank " + deck.rank : ""));
+    const displayName = deck.match || deck.name;
+    item.setAttribute("aria-label", displayName + (deck.rank ? ", rank " + deck.rank : ""));
     const thumb = document.createElement("span");
     thumb.className = "thumb";
     const picture = new Image(460,320);
@@ -150,7 +154,7 @@ function showChoices() {
       thumb.append(check);
     }
     const title = document.createElement("span");
-    title.textContent = deck.name;
+    title.textContent = displayName;
     item.append(thumb, title);
     item.addEventListener("click", () => setMonth(deck.image));
     fragment.append(item);
